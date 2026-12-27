@@ -13,6 +13,8 @@ All rendering code is in `game.js`, and all pictures are embedded in `textures.j
 
 Players can change the level with the **Graphics** button in the pause menu. The choice is saved in the browser.
 
+The **FPS** counter sits at the top right during play, updated twice a second. **Hide FPS** in the pause menu turns it off, and that is saved too.
+
 | Feature | Low | Medium | High |
 |---|:-:|:-:|:-:|
 | Textures, normal maps, roughness, light glow, baked shading | ✓ | ✓ | ✓ |

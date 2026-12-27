@@ -681,7 +681,7 @@ const hud = () => {
 const pause = () => {
   if (mode !== 'play') return; if (war.on) return warPause();
   card(`<h2 id="ch">Resting</h2><label>Jump to a stage of life <select id="jump">${CH.slice(0, FREE + 1).map((c, i) => `<option value="${i}"${i === ch ? ' selected' : ''}>${c.n}, ${c.day.toLowerCase()}</option>`).join('')}</select></label>`,
-    [['Keep going', () => { }], ['Controls', () => { pause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], ...(HDR ? [[`Graphics: ${GFX[gfx]}`, () => { setGfx((gfx + 2) % 3, true); pause(); }]] : []), [muted ? 'Sound on' : 'Sound off', () => { muted = !muted; if (hum) hum.g.gain.value = muted ? 0 : .05; }], ['Quit to title', quit]]);
+    [['Keep going', () => { }], ['Controls', () => { pause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], ...(HDR ? [[`Graphics: ${GFX[gfx]}`, () => { setGfx((gfx + 2) % 3, true); pause(); }]] : []), [rateOn ? 'Hide FPS' : 'Show FPS', () => { showRate(!rateOn); pause(); }], [muted ? 'Sound on' : 'Sound off', () => { muted = !muted; if (hum) hum.g.gain.value = muted ? 0 : .05; }], ['Quit to title', quit]]);
   dispatchEvent(new Event('ant-menu')); // party.js adds its button here
   $('jump').onchange = e => { const n = +e.target.value; shut(); begin(n); };
 };
@@ -1469,7 +1469,7 @@ const warMap = () => { // north is always up; the arrow is you
 const warPause = () => {
   const m = mine();
   card(`<h2 id="ch">Colony war</h2><p><b>The war goes on while this card is open.</b></p>`,
-    [['Keep playing', () => { }], ['Controls', () => { warPause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], ...(HDR ? [[`Graphics: ${GFX[gfx]}`, () => { setGfx((gfx + 2) % 3, true); warPause(); }]] : []), [muted ? 'Sound on' : 'Sound off', () => { muted = !muted; if (hum) hum.g.gain.value = muted ? 0 : .05; }], ...(m ? [['Change colour', () => { warPause(); openPick(); }]] : []), ['Leave the war', quit]]);
+    [['Keep playing', () => { }], ['Controls', () => { warPause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], ...(HDR ? [[`Graphics: ${GFX[gfx]}`, () => { setGfx((gfx + 2) % 3, true); warPause(); }]] : []), [rateOn ? 'Hide FPS' : 'Show FPS', () => { showRate(!rateOn); warPause(); }], [muted ? 'Sound on' : 'Sound off', () => { muted = !muted; if (hum) hum.g.gain.value = muted ? 0 : .05; }], ...(m ? [['Change colour', () => { warPause(); openPick(); }]] : []), ['Leave the war', quit]]);
   dispatchEvent(new Event('ant-menu'));
 };
 
@@ -1853,10 +1853,16 @@ const setGfx = (n, keep) => {
   scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (keep) { gfxAuto = false; try { localStorage.setItem('ant-gfx', gfx); } catch (e) { } }
 };
 
+/* ---------- frame rate counter ---------- */
+let rateOn = true, rateN = 0, rateT = 0; try { rateOn = localStorage.getItem('ant-fps') !== '0'; } catch (e) { }
+const showRate = on => { rateOn = on; rateN = rateT = 0; $('nrate').textContent = '-'; document.querySelectorAll('.rate').forEach(e => e.hidden = !on); try { localStorage.setItem('ant-fps', on ? 1 : 0); } catch (e) { } };
+const countRate = raw => { if (raw > .5) { rateN = rateT = 0; return; } rateN++; rateT += raw; if (rateT >= .5) { $('nrate').textContent = Math.round(rateN / rateT); rateN = rateT = 0; } };   // a long gap means the tab was hidden
+showRate(rateOn);
+
 /* ---------- start ---------- */
 let frozen = false, hideMe = false, shadows = true, last = 0, slow = 0, frames = 0;
 const loop = n => {
-  requestAnimationFrame(loop); const raw = (n - last) / 1000; last = n; const dt = clamp(raw, .001, .05);
+  requestAnimationFrame(loop); const raw = (n - last) / 1000; last = n; const dt = clamp(raw, .001, .05); if (rateOn) countRate(raw);
   if (raw < .5 && ++frames > 60) { slow = lerp(slow, raw, .03); if (slow > .034 && gfx && gfxAuto) setGfx(gfx - 1); else if (slow > .034 && ratio > .75) { ratio = max(.75, ratio * .8); resize(); slow = 0; frames = 0; } } // keep it smooth on slower machines
   padPoll(dt); if (!war.on) { warInvite(); if (!frozen) tick(dt); } else if (!frozen) for (let left = min(raw, .4); left > .001; left -= .05) tick(min(left, .05)); draw(dt); // a war has to keep up with real time, whatever the frame rate
 };
