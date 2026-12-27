@@ -7,13 +7,13 @@ A browser game about one worker ant's whole life, drawn with three.js r128. Ther
 
 ## Graphics
 
-All rendering code is in `game.js`, and all pictures are embedded in `textures.js`. Names in `code` below are the functions or constants to search for in `game.js`.
+All rendering code is in `game.js`, and the pictures are WebP files in `tex/`, listed in `textures.js`. Names in `code` below are the functions or constants to search for in `game.js`.
 
 ### Quality levels
 
-Players can change the level with the **Graphics** button in the pause menu. The choice is saved in the browser.
+Players can change the level under **Settings**. The choice is saved in the browser. **Automatic** goes back to the default.
 
-The **FPS** counter sits at the top right during play, updated twice a second. **Hide FPS** in the pause menu turns it off, and that is saved too.
+The **FPS** counter sits at the top right during play, updated twice a second. A switch in Settings turns it off, and that is saved too.
 
 | Feature | Low | Medium | High |
 |---|:-:|:-:|:-:|
@@ -66,6 +66,31 @@ On Medium and High, `finish()` draws the scene to an HDR image with 4x antialias
 
 With the system's "reduce motion" setting on, wind, motion blur, footstep dust, digging and splash bursts are off.
 
+## Loading
+
+- **First room first:** Hatch is ready once the sky, nest walls, ants and brood have arrived (`ANT_FIRST` in `textures.js`, about 600 KB). The rest (about 4 MB) follows in the background, with a progress bar along the top.
+- **Order:** the garden comes next. A chapter moves the pictures it needs to the front (`NEEDS` in `game.js`). Until a picture arrives, its surface has a flat average colour.
+- **Shaders:** `warmUp()` builds them side by side. three.js r128 would build them one by one and freeze the page. The title and nest come before Hatch; every other creature, weather effect and the colony war follow in the background, so a chapter does not stutter when it starts.
+- **Caching:** each picture's file name carries a hash of its contents, so `vercel.json` lets browsers keep it for a year.
+- The game needs a web server: it no longer runs from `index.html` opened straight from disk.
+
+## Settings
+
+The Settings screen is on the title and in both pause menus: game volume, music volume, look sensitivity, inverted look, graphics level and the FPS counter. Sensitivity and invert cover mouse, touch and gamepad. Game volume does not change party voices.
+
+## Sound
+
+`sounds.js` lists the MP3 files in `snd/`. Effects are made with Seed Audio 1.5 and music with Lyria 4, both through OpenRouter.
+
+- `mix()` in `game.js` sets the background for the scene: nest, birds, rain, wind, dripping water, music, and footsteps for soil, mud or snow. `play()` plays single effects.
+- Music plays for the spider, lizard, slug and colony war. The calm piece plays now and then, with quiet gaps.
+- Files are fetched when first wanted (about 3 MB in all). Until one arrives, or if it fails, the simple beeps in `sfx` play instead.
+- To change a sound, put all the raw recordings in a folder and run `python tools/pack-sounds.py FOLDER`. It makes the loops seamless and evens out the loudness.
+
+## Field journal
+
+Open it from the title, the pause menus or with **J**. Each stage of life has a page, and `FINDS` in `game.js` holds the discoveries: stage, what earns it, title and fact. `DEED` links an action's label to a discovery, so keep the two in step when renaming an action. **Show every page** opens everything, for use in class. The facts have not been checked by an expert.
+
 ## Tuning
 
 | To change | Edit in `game.js` |
@@ -93,6 +118,8 @@ Each surface has up to three entries:
 - `name_c`: the colour picture. It must tile without seams.
 - `name_n`: the normal map, in OpenGL format. For the replaced textures it is calculated from the colour picture.
 - `name_mean`: the average colour in linear RGB, used to tint the surface correctly.
+
+To replace a picture, put `name_c` and `name_n` in a folder and run `python tools/pack-textures.py FOLDER`. It writes the WebP files and updates `textures.js`, including the average colour.
 
 ## Testing
 

@@ -28,7 +28,7 @@ gl.outputEncoding = T.sRGBEncoding; gl.toneMapping = T.ACESFilmicToneMapping; gl
 gl.setClearColor(0x080301); gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap;
 /* graphics level: 0 low (straight to the screen), 1 medium (colour grade, sun shafts, mirror water), 2 high (also contact shading, soft shadows, motion blur) */
 const HDR = gl.capabilities.isWebGL2 && gl.extensions.has('EXT_color_buffer_float'), GFX = ['Low', 'Medium', 'High'], LIN = { value: 0 };   // LIN: 1 while colours stay linear until the last pass
-let gfx = matchMedia('(pointer: coarse)').matches ? 0 : 2, gfxAuto = true; try { const v = localStorage.getItem('ant-gfx'); if (v !== null && GFX[v]) { gfx = +v; gfxAuto = false; } } catch (e) { } if (!HDR) gfx = 0;
+const GFX0 = matchMedia('(pointer: coarse)').matches ? 0 : 2; let gfx = GFX0, gfxAuto = true; try { const v = localStorage.getItem('ant-gfx'); if (v !== null && GFX[v]) { gfx = +v; gfxAuto = false; } } catch (e) { } if (!HDR) gfx = 0;
 { // shadows that are crisp where they touch and blur with distance from what casts them (used on high)
   const k = 'shadowmap_pars_fragment', was = '#if defined( SHADOWMAP_TYPE_PCF )\n', src = T.ShaderChunk[k], i = src.indexOf(was);
   if (i > 0) T.ShaderChunk[k] = src.slice(0, i) + was + `vec2 tx=1./shadowMapSize;float an=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))))*6.283,bl=0.,bn=0.;mat2 rt=mat2(cos(an),sin(an),-sin(an),cos(an));
@@ -80,8 +80,28 @@ const limb = (pts, rs, col) => [...pts.map((p, i) => [ball(10, 7), col, M4(...p,
 const std = o => new T.MeshStandardMaterial({ vertexColors: true, roughness: .8, ...o });
 
 /* ---------- realistic surfaces ---------- */
-const TX = window.ANT_TEX, waits = [], tex = {};
-for (const k in TX) if (!k.endsWith('mean')) { const i = new Image(), t = tex[k] = new T.Texture(i); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; waits.push(new Promise((ok, no) => { i.onload = () => { t.needsUpdate = true; ok(); }; i.onerror = no; })); i.src = TX[k]; }
+const TX = window.ANT_TEX, tex = {}, load = { left: [], lost: [], busy: 0, got: 0, all: 0, first: new Set(window.ANT_FIRST), ready: null, fail: null, show: null };
+for (const k in TX) if (!k.endsWith('mean')) { // until its picture arrives, a surface is one flat colour: the average of the picture
+  const c = document.createElement('canvas'), x = c.getContext('2d'), m = TX[k.slice(0, -2) + '_mean']; c.width = c.height = 1;
+  x.fillStyle = k.endsWith('_n') ? '#8080ff' : m ? `rgb(${m.map(v => Math.round(255 * v ** (1 / 2.2)))})` : k === 'sky_c' ? '#a9bfcc' : '#000'; x.fillRect(0, 0, 1, 1);
+  const t = tex[k] = new T.Texture(c); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; load.left.push(k); load.all += TX[k][1];
+}
+const fetchTex = async k => {
+  for (let n = 0; ; n++) try {
+    const i = !n && window.ANT_IMG[k] || new Image(); if (!i.src) i.src = TX[k][0]; await i.decode(); tex[k].image = i; tex[k].needsUpdate = true; return;
+  } catch (e) { if (n === 3) throw e; await new Promise(ok => setTimeout(ok, 700 * 2 ** n)); }
+};
+const pump = () => { // the first room on its own, then the rest, a few at a time
+  while (load.left.length && load.busy < 6 && (!load.first.size || load.first.has(load.left[0]))) {
+    const k = load.left.shift(); load.busy++;
+    fetchTex(k).then(() => { load.got += TX[k][1]; if (k === 'frost_c') $('frost').style.backgroundImage = `url(${TX.frost_c[0]})`; if (load.first.delete(k) && !load.first.size) load.ready(); }, () => { load.lost.push(k); if (load.first.has(k)) load.fail(); })
+      .then(() => { load.busy--; load.show(); pump(); });
+  }
+};
+// the garden seen from the title comes next; a chapter moves what it needs to the front
+const NEEDS = { 1: ['cookie'], 4: ['water', 'fur'], 5: ['fur'], 8: ['water', 'wet', 'splash'], 9: ['scales', 'tongue', 'eye'], 10: ['slug', 'slime', 'wet'], 11: ['snow', 'frost', 'flakes'], 13: ['steel', 'fang', 'locust', 'lwing'] };
+const hurry = names => { const w = k => load.first.has(k) ? 0 : names.includes(k.slice(0, -2)) ? 1 : 2; load.left.push(...load.lost.splice(0)); load.left.sort((a, b) => w(a) - w(b)); };
+hurry(['cookie', 'dust', 'grass', 'mud', 'leaf', 'rock', 'dead', 'berry']);
 const patch = (m, key, uni, vert, head, colour, norm, vhead = '', rough = '') => {
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (s, g) => {
@@ -569,7 +589,6 @@ const flood3 = (() => { // the flood creeps up from the deep end; the pantry and
     gl_FragColor.rgb=mix(gl_FragColor.rgb*(1.-.45*rK),texture2D(rT,clamp(rp.xy/rp.w+rip*.028,.002,.998)).rgb,fr);gl_FragColor.a=mix(gl_FragColor.a,1.,fr);}`); };
   m.customProgramCacheKey = () => 'flood'; return o;
 })();
-$('frost').style.backgroundImage = `url(${TX.frost_c})`;
 const wx = { rain: 0, snow: 0, cover: 0, lvl: -1.2, drops: [], next: 0, flash: 0, bolt: 6, piles: [], cold: [], told: false };
 
 /* ---------- state ---------- */
@@ -591,6 +610,63 @@ const CH = [
 const FLOOD = 8, LIZARD = 9, SLUG = 10, WINTER = 11, FREE = 12;
 const FACT = ['Her antennae say: same smell, same family.', 'She has been cleaning the walls all morning.', 'She smells of cut grass and sugar.', 'About a third of the colony is resting at any moment.', 'She taps you twice and hurries on.', 'She can carry many times her own weight.', 'All the workers here are your sisters.'];
 const COCOON = { x: -23, z: 40 }, BROOD = { x: 25, z: 26 }, EGGS = { x: 6, z: 50 }, STORE = { x: -24, z: 13 };
+/* ---------- field journal ---------- */
+// Discoveries: the stage of life they belong to, what earns them, title, fact. The hint shows until it is found.
+const FINDS = {
+  crop: [0, 'Touch antennae with a nestmate', 'A stomach for sharing', 'Ants have a second stomach, called the crop, for carrying liquid food. They pass drops of it mouth to mouth, so one good meal spreads through the whole nest.'],
+  queen: [0, 'Greet the queen', 'A very long life', 'A garden ant nest usually has one queen. One that was kept in captivity lived for almost 29 years, longer than most cats and dogs.'],
+  smell: [0, 'Touch antennae 5 times', 'The family smell', 'Every nest has its own smell, carried in a thin layer of wax on each ant. One touch of the antennae tells an ant whether she has met a sister or a stranger.'],
+  egg: [1, 'Settle an egg in the nursery', 'The right room', 'Nurses keep moving eggs, larvae and cocoons to rooms that are warm and damp enough. Within limits, young ants grow faster when it is warmer.'],
+  larva: [1, 'Feed a larva', 'Growing up happens once', 'A grown ant never gets any bigger. All her growing is done as a larva, so the food she gets then helps to decide her size for life.'],
+  dig: [2, 'Bite out a pellet of soil', 'Building without a plan', 'No ant knows what the finished nest will look like. Each one reacts to what is around her and to what others have already done, and the tunnels take shape from thousands of small jobs.'],
+  soil: [2, 'Drop soil outside', 'Good for the garden', 'Digging ants loosen and mix the soil. Their tunnels let in air and water, which helps plants to grow.'],
+  strong: [3, 'Pick up a piece of food', 'Small and strong', 'Many ants can carry 10 times their own weight or more. Being tiny helps: the smaller an animal is, the more strength it has for its weight.'],
+  trail: [3, 'Carry food home to the pantry', 'The trail decides', 'Garden ants leave more scent when the food is better. The best food gets the strongest trail and the most helpers, and nobody has to give an order.'],
+  dew: [4, 'Stroke an aphid', 'Sweet leftovers', 'Plant sap is mostly sugar and water, with very little protein. Aphids have to drink a lot of it, and the spare sugar comes out as honeydew.'],
+  lady: [4, 'Bite a ladybird', 'Bleeding knees', 'A ladybird in trouble can ooze bitter yellow blood from its knees. Its bright colours warn other animals that it tastes bad.'],
+  alarm: [5, 'Raise the alarm', 'A smell that shouts', 'Alarm scent spreads fast and fades within minutes. That way the nest does not stay in a panic long after the danger has gone.'],
+  acid: [5, 'Bite the spider', 'Ant acid', 'Garden ants have no sting. They bite, then squirt formic acid at the bite. The acid is named after formica, the Latin word for ant.'],
+  wings: [6, 'Call a winged ant', 'Flying ant day', 'Many nests often send out their winged ants on the same day, so that queens can meet males from other nests. Birds come for the feast.'],
+  end: [7, 'Finish your first life', 'Keeping the nest clean', 'Ants carry their dead out of the living rooms, which helps to stop disease. They can tell by smell: a dead ant starts to smell different after a day or two.'],
+  raft: [8, 'Pick up a larva in the flood', 'The living raft', 'When a flood reaches their nest, fire ants hold on to each other and float away as a raft made of ants. The queen and the young ride along.'],
+  bail: [8, 'Carry flood water outside', 'Drinking a flood', 'Some ants that live inside bamboo really do this. When rain leaks in, they drink the water and get rid of it outside.'],
+  spray: [9, 'Spray the lizard', 'An ant bath', 'Wood ants spray acid when something disturbs their nest. Some birds sit among ants and let themselves be sprayed. Scientists are still not sure why.'],
+  tail: [9, 'Bite the lizard’s tail', 'Lost on purpose', 'Many lizards can drop their tail when they are caught. It goes on wriggling while the lizard gets away. In many kinds a new tail grows later, though not quite like the first.'],
+  tool: [10, 'Drop soil on the slime', 'Ants with tools', 'Some ants drop bits of soil or leaf into runny food, let them soak it up and carry them home. Scientists count this as using a tool.'],
+  slug: [10, 'Bite the slug', 'The ghost slug', 'There is a real white slug like this one. The ghost slug was named in Wales in 2008. It has almost no use for eyes, lives in the soil and hunts earthworms at night.'],
+  cold: [11, 'Carry a frozen sister into the warm', 'Below the frost', 'Snow and soil work like a blanket. Deep in the nest it can stay above freezing while the garden is white. Some ants also make a natural antifreeze in their bodies.'],
+  many: [12, 'Grow the colony to 60 ants', 'How many ants are there?', 'In 2022 scientists estimated that about 20 quadrillion ants are alive on Earth. That is 20 followed by 15 zeros, or about 2.5 million ants for every person.'],
+  battle: [13, 'Send your ants to attack a nest', 'Shoving matches', 'Neighbouring nests of pavement ants meet in huge crowds at their border and push and wrestle for hours. Often only a few of them die.']
+};
+const REAL = ['Ants do not see scent as pink dots. They smell it with their antennae.', 'You choose what to do next. A real ant reacts to smells, touch and what is around her.', 'Ants may well meet lizards, but this battle, with its three-step plan, is made up.', 'Nobody has seen garden ants hunt a ghost slug. That fight is made up too.', 'Real colonies fight over food and space, but without teams, levels or steel armour.', 'One worker does not always do every job in this order, and many live for less than a year.'];
+const DEED = { 'Touch antennae': 'crop', 'Greet the queen': 'queen', 'Settle the egg in': 'egg', 'Feed the larva': 'larva', 'Bite out a pellet': 'dig', 'Drop the soil': 'soil', 'Store it': 'trail', 'Stroke an aphid': 'dew', 'Bite the ladybird': 'lady', 'Bite the spider': 'acid', 'Call the winged ant': 'wings', 'Pick up the larva': 'raft', 'Spit it out': 'bail', 'Spray acid at its face': 'spray', 'Bite the tail': 'tail', 'Drop soil on the slime': 'tool', 'Bite the slug': 'slug', 'Lay her in the warm': 'cold' };
+const jr = { pages: new Set(), finds: new Set(), fresh: new Set(), all: false, open: -1, back: null, t: 0 };
+{ const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, list = (v, ok) => Array.isArray(v) ? v.filter(ok) : [], o = get('ant-journal'), old = get('ant-life');
+  if (o) { list(o.pages, n => CH[n]).forEach(n => jr.pages.add(n)); list(o.finds, k => FINDS[k]).forEach(k => jr.finds.add(k)); list(o.fresh, k => jr.finds.has(k)).forEach(k => jr.fresh.add(k)); }
+  else if (old && CH[old.ch]) for (let i = 0; i <= (old.ch === 8 && !old.v ? FREE : old.ch); i++) jr.pages.add(i); } // a colony from before there was a journal: those pages have been read
+const keepJr = () => { try { localStorage.setItem('ant-journal', JSON.stringify({ pages: [...jr.pages], finds: [...jr.finds], fresh: [...jr.fresh] })); } catch (e) { } };
+const jrName = () => jr.fresh.size ? `Journal (${jr.fresh.size} new)` : 'Journal';
+const turnPage = n => { if (!jr.pages.has(n)) { jr.pages.add(n); keepJr(); } };
+const learn = k => { if (!k || jr.finds.has(k)) return; jr.finds.add(k); jr.fresh.add(k); keepJr(); $('jnewt').textContent = FINDS[k][2]; $('jnew').hidden = false; clearTimeout(jr.t); jr.t = setTimeout(() => $('jnew').hidden = true, 7000); $('gojr').textContent = jrName(); };
+const drawJr = () => {
+  const el = (t, text, c) => { const e = document.createElement(t); if (text) e.textContent = text; if (c) e.className = c; return e; }, F = Object.entries(FINDS), got = jr.pages.size + jr.finds.size, box = $('jpages'); box.replaceChildren();
+  $('jcount').textContent = `${got} of ${CH.length + F.length} collected. Play each stage to open its page, and try things out to make discoveries.`; $('jall').textContent = jr.all ? 'Show only what I found' : 'Show every page';
+  const page = (i, title, sub, open, fill) => { const h = el('h3'), b = el('button', '', 'jhead'), d = el('div', '', 'jbody'); b.append(el('span', title), el('small', sub)); b.id = 'jh' + i; d.id = 'jb' + i; b.setAttribute('aria-expanded', open); b.setAttribute('aria-controls', d.id); d.hidden = !open; b.onclick = () => { jr.open = jr.open === i ? -1 : i; drawJr(); $('jh' + i).focus({ preventScroll: true }); $('jh' + i).scrollIntoView({ block: 'nearest' }); }; h.append(b); box.append(h, d); if (open) fill(d); };
+  CH.forEach((c, i) => {
+    const mine = F.filter(f => f[1][0] === i), on = jr.all || jr.pages.has(i), n = mine.filter(f => jr.finds.has(f[0])).length, fresh = mine.some(f => jr.fresh.has(f[0]));
+    page(i, on ? c.n : '?', (on ? c.day : 'Not reached yet') + `, ${n} of ${mine.length}` + (fresh ? ', new' : ''), jr.open === i, d => {
+      if (on) d.append(el('h4', c.t), el('p', c.b)); else d.append(el('p', 'This page opens when you reach this stage of life.'));
+      for (const [k, f] of mine) { const has = jr.all || jr.finds.has(k), q = el('div', '', has ? 'jfind' : 'jfind not'); q.append(el('h4', (has ? f[2] : 'Not discovered yet') + (jr.fresh.has(k) ? ' (new)' : '')), el('p', has ? f[3] : on ? f[1] + '.' : 'Reach this stage first.')); d.append(q); }
+    });
+  });
+  page(99, 'Real or made up?', 'What the game changed', jr.open === 99, d => { const u = el('ul'); REAL.forEach(t => u.append(el('li', t))); d.append(u); });
+  if (jr.fresh.size && jr.open >= 0) { for (const f of F) if (f[1][0] === jr.open) jr.fresh.delete(f[0]); keepJr(); } $('gojr').textContent = jrName();
+};
+const openJr = () => { jr.back = document.activeElement; const k = [...jr.fresh].pop(); jr.all = false; jr.open = k ? FINDS[k][0] : mode === 'title' ? -1 : ch; drawJr(); $('jnew').hidden = true; $('jwrap').hidden = false; $('jwrap').scrollTop = 0; const h = jr.open >= 0 && $('jh' + jr.open); (h || $('jback')).focus({ preventScroll: true }); if (h) h.scrollIntoView({ block: 'center' }); };
+const shutJr = () => { $('jwrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : jr.back; if (b && b.isConnected) b.focus({ preventScroll: true }); };
+$('jback').onclick = shutJr; $('gojr').onclick = openJr; $('gojr').textContent = jrName(); $('jall').onclick = () => { jr.all = !jr.all; drawJr(); }; $('jnew').onclick = () => { pause(); openJr(); };
+addEventListener('keydown', e => { if ($('jwrap').hidden) return; if (e.code === 'Escape') { shutJr(); e.stopPropagation(); } if (e.code === 'Tab') { const f = [...$('jcard').querySelectorAll('button')], a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
+
 const larvae = Array.from({ length: 9 }, (_, i) => ({ x: 22 + cos(i * .75 + 3.2) * 5.6, z: 23 + sin(i * .75 + 3.2) * 5.6, h: i * 2, s: .8 + R() * .3, hungry: i % 2 === 0, t: 30 + i * 9 }));
 larvae.forEach(l => { l.hx = l.x; l.hz = l.z; });
 let ch = 0, prog = 0, food = 16, pop = 24, eggs = 6, brood = 7, births = 0, time = 0, alarmT = 0, laid = [], ring = 0, digAnim = 0, lifeSeen = 0;
@@ -619,19 +695,51 @@ const jit = p => ({ ...p, x: p.x + rr(-1, 1), z: p.z + rr(-1, 1) });
 const homeward = a => a.zone === 'top' ? [{ x: 0, z: 0, zone: 'top' }, { x: 0, z: 1, zone: 'nest' }] : [];
 
 /* ---------- sound ---------- */
-let ac = null, muted = false, hum = null;
+const set = { vol: 1, mus: .7, look: 1, inv: false }; try { const o = JSON.parse(localStorage.getItem('ant-set')) || {}; if (o.vol >= 0 && o.vol <= 1) set.vol = o.vol; if (o.mus >= 0 && o.mus <= 1) set.mus = o.mus; if (o.look >= .25 && o.look <= 3) set.look = o.look; set.inv = o.inv === true; } catch (e) { }
+let ac = null, vol0 = null, hum = null;
+const setVol = () => { if (vol0) vol0.gain.value = set.vol * set.vol; }; // squared, so the slider sounds even
 const sound = () => {
   if (ac) return; try {
-    ac = new (window.AudioContext || window.webkitAudioContext)();
+    ac = new (window.AudioContext || window.webkitAudioContext)(); vol0 = ac.createGain(); setVol(); vol0.connect(ac.destination);
     const b = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = l * .985 + (Math.random() * 2 - 1) * .015; d[i] = l * 6; }
-    const s = ac.createBufferSource(); s.buffer = b; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'lowpass'; hum = { f, g: ac.createGain() }; hum.g.gain.value = .05; s.connect(f).connect(hum.g).connect(ac.destination); s.start();
+    const s = ac.createBufferSource(); s.buffer = b; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'lowpass'; hum = { f, g: ac.createGain() }; hum.g.gain.value = .05; s.connect(f).connect(hum.g).connect(vol0); s.start();
     const b2 = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d2 = b2.getChannelData(0); for (let i = 0; i < d2.length; i++) d2[i] = Math.random() * 2 - 1;
-    const s2 = ac.createBufferSource(), f2 = ac.createBiquadFilter(), g2 = ac.createGain(); s2.buffer = b2; s2.loop = true; f2.type = 'bandpass'; f2.Q.value = .4; g2.gain.value = 0; s2.connect(f2).connect(g2).connect(ac.destination); s2.start(); hum.wf = f2; hum.wg = g2;
+    const s2 = ac.createBufferSource(), f2 = ac.createBiquadFilter(), g2 = ac.createGain(); s2.buffer = b2; s2.loop = true; f2.type = 'bandpass'; f2.Q.value = .4; g2.gain.value = 0; s2.connect(f2).connect(g2).connect(vol0); s2.start(); hum.wf = f2; hum.wg = g2;
+    ['digging', 'pick', 'drop', 'bite', 'hurt', 'touch', 'alarm', 'nest', 'footsteps', 'birds'].forEach(getSnd);
   } catch (e) { ac = null; }
 };
+document.addEventListener('visibilitychange', () => { if (ac) document.hidden ? ac.suspend() : ac.resume(); });
 addEventListener('pointerdown', () => { if (ac && ac.state === 'suspended') ac.resume(); }, true);
-const beep = (f, d = .12, type = 'sine', v = .08, to = f) => { if (!ac || muted || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(ac.destination); o.start(); o.stop(t + d); };
+const beep = (f, d = .12, type = 'sine', v = .08, to = f) => { if (!ac || !set.vol || ac.state !== 'running') return; const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + d); o.connect(g).connect(vol0); o.start(); o.stop(t + d); };
 const sfx = { pick: () => beep(320, .1, 'triangle', .14, 620), drop: () => beep(420, .13, 'triangle', .14, 210), good: () => [523, 659, 784].forEach((f, i) => setTimeout(() => beep(f, .25, 'triangle', .1), i * 90)), bite: () => beep(150, .09, 'square', .07, 70), hurt: () => beep(190, .35, 'sawtooth', .1, 50), touch: () => { beep(900, .05, 'sine', .06); setTimeout(() => beep(1100, .06, 'sine', .06), 80); }, alarm: () => beep(500, .6, 'sawtooth', .05, 1400), splash: v => beep(700, .16, 'sine', v, 160), thunder: () => { beep(70, 1.6, 'sawtooth', .07, 28); setTimeout(() => beep(52, 1.9, 'triangle', .12, 24), 180); }, dig: () => beep(110, .15, 'square', .08, 60) };
+/* recorded sounds: fetched when first wanted, with the plain beeps above standing in until then */
+const SND = window.ANT_SND || {}, snd = { buf: {}, busy: {}, on: {}, gap: 5 };
+const getSnd = k => {
+  if (snd.buf[k]) return snd.buf[k]; if (!SND[k] || !ac || snd.busy[k] || location.protocol === 'file:') return null; snd.busy[k] = true;
+  fetch(SND[k][0]).then(q => { if (!q.ok) throw Error(q.status); return q.arrayBuffer(); }).then(d => new Promise((ok, no) => ac.decodeAudioData(d, ok, no))).then(b => { snd.buf[k] = b; snd.busy[k] = false; }).catch(() => setTimeout(() => snd.busy[k] = false, 15000)); return null;
+};
+const play = (k, vol) => { // true when the recording was played
+  if (!ac || !set.vol || ac.state !== 'running') return false; const b = getSnd(k); if (!b) return false; const s = ac.createBufferSource(), a = ac.createGain(); s.buffer = b; s.playbackRate.value = .93 + Math.random() * .14; a.gain.value = vol; s.connect(a).connect(vol0); s.start(); return true;
+};
+const bed = (k, vol, ease = .5) => { // keep a background sound at this loudness, starting and stopping it as needed
+  let o = snd.on[k]; if (!o) { if (vol < .004) return; const b = getSnd(k); if (!b) return; const s = ac.createBufferSource(), a = ac.createGain(), len = SND[k][2]; s.buffer = b; if (len) { s.loop = true; s.loopStart = .1; s.loopEnd = .1 + len; } a.gain.value = 0; s.connect(a).connect(vol0); s.start(); o = snd.on[k] = { s, a, v: 0, t: 0 }; s.onended = () => { if (snd.on[k] === o) delete snd.on[k]; if (k === 'calm') snd.gap = rr(45, 80); if (/^(music|calm)/.test(k)) delete snd.buf[k]; }; }
+  if (abs(vol - o.v) > .02 * max(vol, o.v) + .001 || !vol && o.v) { o.v = vol; o.a.gain.setTargetAtTime(vol, ac.currentTime, ease); }
+  if (vol) o.t = ac.currentTime; else if (ac.currentTime - o.t > ease * 7) o.s.stop();
+};
+const BEDS = Object.keys(SND).filter(k => SND[k][2] || k === 'calm');
+const mix = dt => {
+  if (!ac || ac.state !== 'running') return; const top = P.zone === 'top', live = mode !== 'title', w = {};
+  if (live) {
+    if (top) w.birds = .5 * (1 - max(wx.rain, wx.snow)); else w.nest = .45; w.rain = wx.rain * (top ? .85 : .16); w.wind = wx.snow * (top ? .7 : .12); if (!top && flood3.visible) w.drips = .5;
+    if (mode === 'play') w[top && ch === WINTER ? 'stepsnow' : top && ch === FLOOD || sodden() ? 'stepwet' : 'footsteps'] = P.amp > .08 ? .5 * min(1, P.amp) : 0;
+    const boss = war.on ? 'music-war' : ch === 5 && spider.on && spider.st !== 'flee' ? 'music-spider' : ch === LIZARD && lz.on && lz.st !== 'flee' ? 'music-lizard' : ch === SLUG && sl.on && sl.st !== 'dead' ? 'music-slug' : '', m = set.mus * set.mus * (mode === 'card' ? .35 : .7);
+    if (boss) { w[boss] = m; snd.gap = max(snd.gap, 12); } else if (snd.on.calm || (snd.gap -= dt) < 0) w.calm = m * .8;
+  }
+  for (const k of BEDS) bed(k, w[k] || 0, k[0] === 'm' || k === 'calm' ? .9 : k.startsWith('step') || k === 'footsteps' ? .06 : .5);
+  if (snd.buf.nest) hum.g.gain.value = 0; if (snd.buf.rain && wx.rain > wx.snow || snd.buf.wind && wx.snow >= wx.rain) hum.wg.gain.value = 0; // the made-up noise can stop
+};
+{ const swap = (k, name, vol) => { const old = sfx[k]; sfx[k] = v => { if (!play(name, k === 'splash' ? vol * min(1.3, v / .09) : vol)) old(v); }; };
+  swap('pick', 'pick', .35); swap('drop', 'drop', .4); swap('bite', 'bite', .45); swap('hurt', 'hurt', .6); swap('touch', 'touch', .3); swap('alarm', 'alarm', .5); swap('splash', 'splash', .45); swap('thunder', 'thunder', .8); swap('dig', 'digging', .5); }
 { const d = sfx.dig, w = sfx.splash; sfx.dig = () => { d(); burst('dig'); }; sfx.splash = (v, q) => { w(v); burst('wet', q); }; }
 
 /* ---------- interface ---------- */
@@ -639,7 +747,7 @@ let toastT = 0;
 const say = (s, t = 3.4) => { $('toast').textContent = s; $('toast').style.opacity = 1; toastT = t; };
 const card = (html, buttons) => {
   $('card').innerHTML = html + '<div class="row"></div>'; const row = $('card').querySelector('.row:last-child');
-  buttons.forEach(([t, f], i) => { const b = document.createElement('button'); b.textContent = t; if (i) b.className = 'two'; b.onclick = () => { shut(); f && f(); resume(); }; row.append(b); if (!i) setTimeout(() => b.focus({ preventScroll: true }), 30); });
+  buttons.forEach(([t, f], i) => { const b = document.createElement('button'); b.textContent = t; if (i) b.className = 'two'; b.onclick = () => { shut(); f && f(); resume(); }; row.append(b); if (!i) setTimeout(() => { if (padCard() === $('card')) b.focus({ preventScroll: true }); }, 30); });
   $('wrap').hidden = false; mode = 'card'; if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); stick.x = stick.y = 0;
 };
 const shut = () => { $('wrap').hidden = true; mode = 'play'; canvas.focus({ preventScroll: true }); };
@@ -681,7 +789,7 @@ const hud = () => {
 const pause = () => {
   if (mode !== 'play') return; if (war.on) return warPause();
   card(`<h2 id="ch">Resting</h2><label>Jump to a stage of life <select id="jump">${CH.slice(0, FREE + 1).map((c, i) => `<option value="${i}"${i === ch ? ' selected' : ''}>${c.n}, ${c.day.toLowerCase()}</option>`).join('')}</select></label>`,
-    [['Keep going', () => { }], ['Controls', () => { pause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], ...(HDR ? [[`Graphics: ${GFX[gfx]}`, () => { setGfx((gfx + 2) % 3, true); pause(); }]] : []), [rateOn ? 'Hide FPS' : 'Show FPS', () => { showRate(!rateOn); pause(); }], [muted ? 'Sound on' : 'Sound off', () => { muted = !muted; if (hum) hum.g.gain.value = muted ? 0 : .05; }], ['Quit to title', quit]]);
+    [['Keep going', () => { }], ['Controls', () => { pause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], [jrName(), () => { pause(); openJr(); }], ['Settings', () => { pause(); openSet(); }], ['Quit to title', quit]]);
   dispatchEvent(new Event('ant-menu')); // party.js adds its button here
   $('jump').onchange = e => { const n = +e.target.value; shut(); begin(n); };
 };
@@ -743,6 +851,7 @@ const weather = () => { // lay the weather stages out to match prog, whether jus
 const dryOff = (l, i) => { l.dry = true; l.held = false; l.x = -18 + (i % 3) * 2.1; l.z = 16.5 - (i % 3) * .6; };
 const warm = (w, i) => { w.kind = 'worker'; w.safe = true; w.zone = 'nest'; w.x = -5 + i * 1.7; w.z = 50 - i * .5; w.y = null; w.h = .6; };
 const begin = n => {
+  if (NEEDS[n]) { hurry(NEEDS[n]); pump(); }
   ch = n; prog = 0; stats.e3 = 0; stats.f3 = 0; P.carry = null; laid = []; near = null; alates.length = 0; P.energy = 100; lifeSeen = time; alarmT = 0;
   const want = n > 2 ? 1 : 0; if (dug !== want) { dug = want; digAnim = want; nestM.shape(); roof.shape(); }
   if (n === 0 || n === FREE || n === FLOOD) hatch(); else if (mode === 'title' || n === 5 && P.zone === 'top') hatch();
@@ -753,18 +862,19 @@ const begin = n => {
   Object.assign(spider, n === 5 ? { on: true, x: 34, z: 24, st: 'come', hp: 40 } : { on: n === 3 || n === 4 || n === FREE, x: -68, z: 44, st: 'roam', hp: 20, t: 0 });
   if (n === 6) for (let i = 0; i < 4; i++) { const a = mk('alate', 'nest', 32 + cos(i * 1.6) * 3.4, 55 + sin(i * 1.6) * 3.4, i ? 1.35 : 1.6); a.st = 'wait'; alates.push(a); }
   weather(); lizardSet(); slugSet(); if (n === FREE || n === FLOOD) P.tint.copy(COL.pale);
-  save(); const c = CH[n]; card(`<p><b>${c.n}</b>, ${c.day.toLowerCase()}</p><h2 id="ch">${c.t}</h2><p>${c.b}</p>${war.on ? warCard() : `<p class="do">${c.d}</p>`}`, [[n ? 'Get to work' : 'Stand up']]);
+  turnPage(n); save(); const c = CH[n]; card(`<p><b>${c.n}</b>, ${c.day.toLowerCase()}</p><h2 id="ch">${c.t}</h2><p>${c.b}</p>${war.on ? warCard() : `<p class="do">${c.d}</p>`}`, [[n ? 'Get to work' : 'Stand up']]);
 };
 const metres = u => { const m = u * .0017; return m < 1 ? Math.round(m * 100) + ' cm' : m.toFixed(1) + ' m'; };
 const advance = (k = 1) => {
   prog += k; if (prog < CH[ch].need || mode !== 'play') return;
   prog = CH[ch].need; sfx.good();
-  if (ch === 7) return ending(); if (ch === FREE) { if (!stats.won) { stats.won = 1; say('Sixty ants. The colony is thriving. Keep going as long as you like.', 7); } return; }
+  if (ch === 7) return ending(); if (ch === FREE) { if (!stats.won) { stats.won = 1; learn('many'); say('Sixty ants. The colony is thriving. Keep going as long as you like.', 7); } return; }
   mode = 'wait'; say(['She smells like home.', 'The brood is safe and fed.', 'A new room, one mouthful at a time.', 'The pantry is filling up.', 'The herd is safe.', 'The spider runs. The colony holds.', 'They are gone. You will never see them again.', '', 'The rain stops. The wall held, and every larva is dry.', 'It drops its own tail and runs! The tail will feed the colony for weeks.', 'The slug goes still. Hundreds of meals, and every ant had a bite.', 'One warm ball, one slow heartbeat. Then the snow melts.'][ch], 2.6);
   waitT = 2.4;
 };
 let waitT = 0;
 const ending = () => {
+  learn('end');
   const s = stats, item = (v, l) => `<div><dt>${l}</dt><dd>${v}</dd></div>`;
   card(`<h2 id="ch">One small life</h2><p>The larva eats. You tuck your legs in beside the warm brood and do not get up again. Soon a nestmate will carry you out, and someone younger will take your trail.</p><dl>${item(s.eggs, 'Eggs moved')}${item(s.fed, 'Larvae fed')}${item(s.soil, 'Pellets dug')}${item(s.food, 'Loads carried home')}${item(s.met, 'Nestmates touched')}${item(metres(s.far), 'Walked, life size')}</dl><p class="do">The larva you just fed will be a worker by summer.</p>`,
     [['Hatch again', () => { pop++; begin(FLOOD); }]]);
@@ -845,10 +955,10 @@ const spots = () => {
   });
   return o.sort((a, b) => a.pr - b.pr || a.d - b.d)[0] || null;
 };
-const act = () => { if (mode === 'play' && near) { const n = near; near = null; n.act(); if (mode === 'play') near = spots(); } };
+const act = () => { if (mode === 'play' && near) { const n = near; near = null; n.act(); learn(n.label.startsWith('Take a piece') ? 'strong' : DEED[n.label]); if (stats.met >= 5) learn('smell'); if (mode === 'play') near = spots(); } };
 const alarm = () => {
   if (mode !== 'play' || P.zone !== 'top' || alarmT > 0 || !spider.on || $('alarm').hidden) return;
-  alarmT = 9; ring = .01; sfx.alarm(); say('Alarm scent! Nestmates are coming.');
+  alarmT = 9; ring = .01; sfx.alarm(); say('Alarm scent! Nestmates are coming.'); learn('alarm');
   let n = 0; for (const w of workers) if (n < 16 && w.st !== 'stay') { n++; if (w.zone === 'nest') { w.zone = 'top'; w.x = rr(-2, 2); w.z = rr(-2, 2); w.y = null; } w.carry = null; w.path = null; w.st = 'fight'; w.t = rr(0, 6); }
 };
 const hitSpider = k => {
@@ -949,7 +1059,7 @@ const tickSpider = dt => {
   else if (s.st === 'rest') { if (s.t < 0) s.st = ch === 5 ? 'come' : 'hunt'; }
   else {
     const hunt = ch === 5 ? pd < 60 : pd < 22 && home > 24 && ch !== 4;
-    if (hunt) { if (pd > 7) to(P.x, P.z, ch === 5 ? 6.5 : 7.5); else to(P.x, P.z, 0); if (pd < 9.5 && abs(wrap(atan2(P.x - s.x, P.z - s.z) - s.h)) < .5) { s.st = 'rear'; s.t = .75; } }
+    if (hunt) { if (pd > 7) to(P.x, P.z, ch === 5 ? 6.5 : 7.5); else to(P.x, P.z, 0); if (pd < 9.5 && abs(wrap(atan2(P.x - s.x, P.z - s.z) - s.h)) < .5) { s.st = 'rear'; s.t = .75; play('spider', .55); } }
     else if (ch === 5) { if (home > 17) to(0, 0, 5); }
     else { if (s.t < 0 || !s.to) { s.t = rr(4, 9); const a = rr(2, 3.2); s.to = { x: cos(a) * rr(55, 85), z: sin(a) * rr(40, 80) }; } if (dist(s, s.to) > 3) to(s.to.x, s.to.z, 4); }
   }
@@ -964,7 +1074,7 @@ const tickSlug = dt => {
     s.st = 'calm'; s.t = prog < 5 ? rr(6, 9) : rr(4.5, 6.5); s.burst = .7; sfx.splash(.12); beep(90, .5, 'sawtooth', .06, 45);
     if (live && pd < 7.4) { knock(atan2(P.x - s.x, P.z - s.z), 13, 16); s.goo = 2.4; say('Slimed! Back off when it swells.'); }
     for (const w of workers) if (w.st === 'swarm' && dist(w, s) < 6) { w.lift = 0; w.daze = rr(.8, 2); const a = atan2(w.x - s.x, w.z - s.z); w.x += sin(a) * 2.6; w.z += cos(a) * 2.6; push(w); } } }
-  else { sp = .5; if (live && pd < 16) s.h += clamp(wrap(atan2(P.x - s.x, P.z - s.z) - s.h), -1, 1) * .2 * dt; if (s.t < 0 && pd < 12) { s.st = 'swell'; s.t = 1.3; beep(70, 1.1, 'triangle', .1, 210); } }
+  else { sp = .5; if (live && pd < 16) s.h += clamp(wrap(atan2(P.x - s.x, P.z - s.z) - s.h), -1, 1) * .2 * dt; if (s.t < 0 && pd < 12) { s.st = 'swell'; s.t = 1.3; if (!play('slug', .55)) beep(70, 1.1, 'triangle', .1, 210); } }
   s.puff = lerp(s.puff, puff, min(1, dt * (puff ? 2.5 : 10))); s.ph += dt * (s.st === 'dead' ? 0 : 1.6); const ox = ROOM.fresh[0] + .5, oz = ROOM.fresh[1]; s.x = clamp(s.x + sin(s.h) * sp * dt, ox - 1.2, ox + 1.2); s.z = clamp(s.z + cos(s.h) * sp * dt, oz - 1.2, oz + 1.2);
   if (live && s.st !== 'dead') for (const z of [-4.6, -2.3, 0, 2.3, 4.6]) { const q = slAt(0, z); out(P, q.x, q.z, 2.5 - abs(z) * .16); }
   s.g.position.set(s.x, nestY(s.x, s.z) - .28, s.z); s.g.rotation.y = s.h; const fat = 1 + s.puff * .3 + (s.st === 'swell' && !calm ? sin(time * 26) * .015 : 0), flat = 1 - s.dead * .45; s.g.scale.set(fat * (1 + s.dead * .18), (1 + s.puff * .38) * flat, 1 - s.puff * .13);
@@ -978,7 +1088,7 @@ const tickLizard = dt => {
   else if (s.st === 'reel') { yaw = sin(time * 13) * .7; dip = -.25; gape = .5; if (s.t < 0) { s.st = 'rest'; s.t = 1.6; } }
   else {
     turn = clamp(wrap((live ? atan2(P.x - s.x, P.z - s.z) : atan2(-s.x, -s.z)) - s.h), -1, 1) * .42 * (1 - pins / 4) * dt; yaw = pd < 40 ? clamp(rel, -1.2, 1.2) : sin(time * .5) * .5; dip = pd < 24 ? .22 : 0;
-    if (s.st === 'rest') { if (s.t < 0 && pd < 20 && abs(rel) < 2.1 && prog >= 3) { s.st = 'aim'; s.t = 1; beep(120, .5, 'sawtooth', .04, 260); } }
+    if (s.st === 'rest') { if (s.t < 0 && pd < 20 && abs(rel) < 2.1 && prog >= 3) { s.st = 'aim'; s.t = 1; if (!play('lizard', .55)) beep(120, .5, 'sawtooth', .04, 260); } }
     else if (s.st === 'aim') { dip = .42; gape = .3; if (s.t > .45) { s.tgt.x = P.x; s.tgt.z = P.z; } if (s.t < 0) { s.st = 'lick'; s.t = .42; beep(260, .14, 'square', .07, 90); if (live && dist(P, s.tgt) < 2.3) { knock(atan2(P.x - s.x, P.z - s.z), 22); say('Its tongue got you! Move when the ring closes.'); } } }
     else if (s.st === 'lick') { yaw = s.yaw; dip = .42; gape = .55; if (s.t < 0) { s.st = 'rest'; s.t = rr(1.5, 2.5); } }
   }
@@ -1124,7 +1234,7 @@ const warEnter = c => {
   widen(); thin(); rise = warRise; hole.visible = false; sources.forEach((s, i) => { if (i < 3) Object.assign(s, openAt(.75 + i * PI * 2 / 3, 46, s.r)); s.amt = s.max; placeSource(s); mow(s.x, s.z, s.r + 2); });
   for (const h of war.hv) { setHive(h, false); h.own = ''; for (const a of h.ants) a.live = false; }
   if (!join) { give(war.me, c); fill(); newRound(); }
-  document.body.classList.add('war'); $('wrap').hidden = true; $('title').hidden = true; $('hud').hidden = false; mode = 'play'; resize(); mode = 'title'; if (hum) hum.g.gain.value = muted ? 0 : .05;
+  document.body.classList.add('war'); $('wrap').hidden = true; $('title').hidden = true; $('hud').hidden = false; mode = 'play'; resize(); mode = 'title'; if (hum) hum.g.gain.value = .05;
   hudKey = ''; begin(WAR); settle();
 };
 const warExit = () => {
@@ -1320,7 +1430,7 @@ const order = (k, x) => { const h = mine(); if (!h || h.dead > 0 || h.out) retur
 const squad = v => { const h = mine(); if (!h) return; if (h.fol && v > h.fol && !atHome(h)) { say(GOHOME); return; } war.n = clamp(v, 1, NEST); if (h.fol) order('follow', { n: war.n }); };
 const GOHOME = 'Go back to your nest to recruit ants.';
 const follow = () => { const h = mine(); if (mode !== 'play' || !h) return; if (h.fol) { order('follow', { n: 0 }); sfx.drop(); } else if (!atHome(h)) say(GOHOME); else if (!h.home) say('No ants are home to recruit.'); else { order('follow', { n: war.n }); sfx.alarm(); ring = .01; } };
-const attack = () => { const h = mine(), v = war.hv[war.aim]; if (mode !== 'play' || !h) return; if (war.q !== 1) { say('Wait for the doors to open.'); return; } if (!h.fol && !atHome(h)) { say(GOHOME); return; } const k = h.fol || min(war.n, h.home); if (!k) { say('No ants are home to send.'); return; } sfx.alarm(); ring = .01; if (!v) { order('scout', { n: war.n, a: +wrap(camY).toFixed(2) }); say(`${k} ${k === 1 ? 'scout heads' : 'scouts head'} out that way.`); return; } order('attack', { h: v.i, n: war.n }); say(`${k} ${k === 1 ? 'ant marches' : 'ants march'} on ${whose(v)}.`); };
+const attack = () => { const h = mine(), v = war.hv[war.aim]; if (mode !== 'play' || !h) return; if (war.q !== 1) { say('Wait for the doors to open.'); return; } if (!h.fol && !atHome(h)) { say(GOHOME); return; } const k = h.fol || min(war.n, h.home); if (!k) { say('No ants are home to send.'); return; } sfx.alarm(); ring = .01; if (!v) { order('scout', { n: war.n, a: +wrap(camY).toFixed(2) }); say(`${k} ${k === 1 ? 'scout heads' : 'scouts head'} out that way.`); return; } order('attack', { h: v.i, n: war.n }); say(`${k} ${k === 1 ? 'ant marches' : 'ants march'} on ${whose(v)}.`); learn('battle'); };
 const whose = h => h.own ? `${nameOf(h)}’s nest` : `the ${PAINT[h.col].n.toLowerCase()} nest`;
 const warSpots = () => {
   const m = mine(), o = []; if (!m || m.dead > 0 || m.out || war.q !== 1) return null;
@@ -1469,7 +1579,7 @@ const warMap = () => { // north is always up; the arrow is you
 const warPause = () => {
   const m = mine();
   card(`<h2 id="ch">Colony war</h2><p><b>The war goes on while this card is open.</b></p>`,
-    [['Keep playing', () => { }], ['Controls', () => { warPause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], ...(HDR ? [[`Graphics: ${GFX[gfx]}`, () => { setGfx((gfx + 2) % 3, true); warPause(); }]] : []), [rateOn ? 'Hide FPS' : 'Show FPS', () => { showRate(!rateOn); warPause(); }], [muted ? 'Sound on' : 'Sound off', () => { muted = !muted; if (hum) hum.g.gain.value = muted ? 0 : .05; }], ...(m ? [['Change colour', () => { warPause(); openPick(); }]] : []), ['Leave the war', quit]]);
+    [['Keep playing', () => { }], ['Controls', () => { warPause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], [jrName(), () => { warPause(); openJr(); }], ['Settings', () => { warPause(); openSet(); }], ...(m ? [['Change colour', () => { warPause(); openPick(); }]] : []), ['Leave the war', quit]]);
   dispatchEvent(new Event('ant-menu'));
 };
 
@@ -1536,18 +1646,19 @@ const MAP = { KeyW: 'u', ArrowUp: 'u', KeyS: 'd', ArrowDown: 'd', KeyA: 'l', Arr
 addEventListener('keydown', e => {
   if (mode === 'card' || mode === 'title') return; if (e.target.closest && e.target.closest('button') && (e.code === 'Space' || e.code === 'Enter')) return;
   if (MAP[e.code]) { keys.add(MAP[e.code]); if (e.code.startsWith('Arrow')) e.preventDefault(); }
-  if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'Space') { e.preventDefault(); act(); } if (war.on) { if (e.code === 'KeyQ') follow(); if (e.code === 'KeyF') attack(); if (e.code === 'Tab') { e.preventDefault(); nextAim(); } if (/^(Digit|Numpad)\d$/.test(e.code)) squad(+e.code.slice(-1) || NEST); } else if (e.code === 'KeyQ') alarm(); if (e.code === 'KeyV') view(!fps); if (e.code === 'Escape' || e.code === 'KeyP') pause();
+  if (e.repeat) return; if (e.code === 'KeyE' || e.code === 'Space') { e.preventDefault(); act(); } if (war.on) { if (e.code === 'KeyQ') follow(); if (e.code === 'KeyF') attack(); if (e.code === 'Tab') { e.preventDefault(); nextAim(); } if (/^(Digit|Numpad)\d$/.test(e.code)) squad(+e.code.slice(-1) || NEST); } else if (e.code === 'KeyQ') alarm(); if (e.code === 'KeyV') view(!fps); if (e.code === 'KeyJ') { pause(); if (mode === 'card') openJr(); return; } if (e.code === 'Escape' || e.code === 'KeyP') pause();
 });
 addEventListener('keyup', e => keys.delete(MAP[e.code])); addEventListener('blur', () => keys.clear());
 let drag = null;
 const locked = () => document.pointerLockElement === canvas;
 const grab = () => { if (!fps || mode !== 'play' || locked() || document.body.classList.contains('touch') || !canvas.requestPointerLock) return; try { const q = canvas.requestPointerLock(); q && q.catch && q.catch(() => { }); } catch (e) { } }; // if refused, dragging still looks around
-addEventListener('mousemove', e => { if (!locked() || mode !== 'play') return; camY -= clamp(e.movementX, -200, 200) * .0024; eyeP = clamp(eyeP - clamp(e.movementY, -200, 200) * .0024, -1.2, 1.3); });
+const tilt = () => set.inv ? -set.look : set.look; // up and down, the other way round when inverted
+addEventListener('mousemove', e => { if (!locked() || mode !== 'play') return; camY -= clamp(e.movementX, -200, 200) * .0024 * set.look; eyeP = clamp(eyeP - clamp(e.movementY, -200, 200) * .0024 * tilt(), -1.2, 1.3); });
 document.addEventListener('pointerlockchange', () => { if (!locked() && fps) pause(); });
 canvas.addEventListener('click', grab); canvas.addEventListener('mousedown', e => { if (locked() && e.button === 0) act(); });
 const view = on => { fps = on; try { localStorage.setItem('ant-view', on ? 'first' : 'third'); } catch (e) { } if (!on && locked()) document.exitPointerLock(); if (on) { camY = P.h; eyeP = -.06; roof.shape(); grab(); } camPos.set(0, -999, 0); resize(); };
 canvas.addEventListener('pointerdown', e => { if (locked()) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId || mode !== 'play') return; camY -= (e.clientX - drag.x) * .006; if (fps) eyeP = clamp(eyeP - (e.clientY - drag.y) * .005, -1.2, 1.3); else camP += (e.clientY - drag.y) * .004; drag.x = e.clientX; drag.y = e.clientY; dragT = 1.6; });
+canvas.addEventListener('pointermove', e => { if (!drag || drag.id !== e.pointerId || mode !== 'play') return; camY -= (e.clientX - drag.x) * .006 * set.look; if (fps) eyeP = clamp(eyeP - (e.clientY - drag.y) * .005 * tilt(), -1.2, 1.3); else camP += (e.clientY - drag.y) * .004 * tilt(); drag.x = e.clientX; drag.y = e.clientY; dragT = 1.6; });
 for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => drag = null);
 canvas.addEventListener('wheel', e => { e.preventDefault(); if (war.on && fps) { if (mode === 'play') squad(war.n - Math.sign(e.deltaY)); return; } zoom = clamp(zoom * (1 + e.deltaY * .001), .55, 1.7); }, { passive: false });
 addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, true);
@@ -1574,7 +1685,7 @@ addEventListener('keydown', () => padUse(false), true); addEventListener('pointe
 /* the controls screen: every key and gamepad button in one table */
 const PADS = [['Xbox', ''], ['PlayStation', 'playstation'], ['Nintendo', 'nintendo']], cap = t => t.split('|').map(k => `<kbd>${k}</kbd>`).join(' '), DP = 'D-pad ';
 const KEYMAP = n => [
-  ['Moving', ['Walk', 'W|A|S|D', 'Left stick'], ['Run', 'Shift', n.R], ['Look around', 'Mouse', 'Right stick'], ['First or third person', 'V', n.V], ['Menu', 'Esc|P', n.S]],
+  ['Moving', ['Walk', 'W|A|S|D', 'Left stick'], ['Run', 'Shift', n.R], ['Look around', 'Mouse', 'Right stick'], ['First or third person', 'V', n.V], ['Menu', 'Esc|P', n.S], ['Field journal', 'J', n.S]],
   ['Doing things', ['Bite, pick up, drop, dig', 'E|Space|Click', n.E], ['Raise the alarm (life story)', 'Q', n.Q], ['Hold to talk to friends', 'C|T', n.C]],
   ['Colony war', ['Recruit ants, or send them home', 'Q', n.Q], ['Attack a nest, or scout', 'F', n.B], ['How many ants', '1 to 9|0 for all|Wheel', DP + 'up|' + DP + 'down'], ['Choose the next nest', 'Tab', DP + 'left|' + DP + 'right']]];
 let keysBack = null;
@@ -1586,10 +1697,24 @@ const openKeys = () => {
 const shutKeys = () => { $('kwrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : keysBack; if (b && b.isConnected) b.focus({ preventScroll: true }); };
 $('kpad').onchange = keyTable; $('kback').onclick = shutKeys; $('gokeys').onclick = openKeys;
 addEventListener('keydown', e => { if ($('kwrap').hidden) return; if (e.code === 'Escape') { shutKeys(); e.stopPropagation(); } if (e.code === 'Tab') { e.preventDefault(); (document.activeElement === $('kback') ? $('kpad') : $('kback')).focus(); } }, true);
-const padCard = () => !$('kwrap').hidden ? $('kcard') : !$('wwrap').hidden ? $('wcard') : !$('pwrap').hidden ? $('pcard') : !$('wrap').hidden ? $('card') : !$('title').hidden ? $('title') : null;
+/* the settings screen */
+let setBack = null;
+const drawSet = () => {
+  $('svol').value = Math.round(set.vol * 100); $('svolt').textContent = set.vol ? Math.round(set.vol * 100) + '%' : 'Off'; $('smus').value = Math.round(set.mus * 100); $('smust').textContent = set.mus ? Math.round(set.mus * 100) + '%' : 'Off'; $('slook').value = Math.round(set.look * 100); $('slookt').textContent = Math.round(set.look * 100) + '%'; $('sinv').checked = set.inv; $('srate').checked = rateOn;
+  $('sgfxl').hidden = !HDR; $('sgfx').options[0].textContent = gfxAuto ? `Automatic (now ${GFX[gfx].toLowerCase()})` : 'Automatic'; $('sgfx').value = gfxAuto ? 'auto' : gfx; for (const o of $('sgfx').options) o.defaultSelected = o.selected;
+};
+const keepSet = () => { try { localStorage.setItem('ant-set', JSON.stringify(set)); } catch (e) { } drawSet(); };
+const openSet = () => { setBack = document.activeElement; drawSet(); $('swrap').hidden = false; $('swrap').scrollTop = 0; $('svol').focus({ preventScroll: true }); };
+const shutSet = () => { $('swrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : setBack; if (b && b.isConnected) b.focus({ preventScroll: true }); };
+$('svol').oninput = e => { set.vol = e.target.value / 100; setVol(); keepSet(); }; $('svol').onchange = () => sfx.pick(); $('smus').oninput = e => { set.mus = e.target.value / 100; keepSet(); }; $('slook').oninput = e => { set.look = e.target.value / 100; keepSet(); }; $('sinv').onchange = e => { set.inv = e.target.checked; keepSet(); };
+$('srate').onchange = e => showRate(e.target.checked); $('sgfx').onchange = e => { const v = e.target.value; if (v === 'auto') { gfxAuto = true; try { localStorage.removeItem('ant-gfx'); } catch (e) { } setGfx(GFX0); } else setGfx(+v, true); drawSet(); };
+$('sback').onclick = shutSet; $('goset').onclick = openSet;
+addEventListener('keydown', e => { if ($('swrap').hidden) return; if (e.code === 'Escape') { shutSet(); e.stopPropagation(); } if (e.code === 'Tab') { const a = $('svol'), z = $('sback'); if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
+const padCard = () => !$('jwrap').hidden ? $('jcard') : !$('swrap').hidden ? $('scard') : !$('kwrap').hidden ? $('kcard') : !$('wwrap').hidden ? $('wcard') : !$('pwrap').hidden ? $('pcard') : !$('wrap').hidden ? $('card') : !$('title').hidden ? $('title') : null;
 const padMove = (box, d, side) => {
   const f = [...box.querySelectorAll('button,select,input')].filter(e => !e.disabled && e.offsetParent), i = f.indexOf(document.activeElement), e = f[i];
-  if (side && e && e.tagName === 'SELECT') { e.selectedIndex = clamp(e.selectedIndex + d, 0, e.options.length - 1); if (e.id === 'kpad') keyTable(); return; } // chosen with the main button
+  if (side && e && e.tagName === 'SELECT') { e.selectedIndex = clamp(e.selectedIndex + d, 0, e.options.length - 1); if (e.id === 'kpad') keyTable(); if (e.id === 'sgfx') e.onchange({ target: e }); return; } // others are chosen with the main button
+  if (side && e && e.type === 'range') { d > 0 ? e.stepUp() : e.stepDown(); e.oninput({ target: e }); if (e.onchange) e.onchange(); return; }
   const n = f[i < 0 ? 0 : (i + d + f.length) % f.length]; if (n) { n.focus(); n.scrollIntoView({ block: 'nearest' }); }
 };
 const padPress = box => {
@@ -1611,11 +1736,11 @@ const padPoll = dt => {
   if (box) {
     const h = dx || (abs(lx) > .6 && abs(lx) > abs(ly) ? Math.sign(lx) : 0), v = dy || (abs(ly) > .6 && abs(ly) >= abs(lx) ? Math.sign(ly) : 0), d = v || h, key = v ? v * 2 : h;
     if (key !== pad.dir) { pad.dir = key; pad.t = .4; if (d) padMove(box, d, !v); } else if (d && (pad.t -= dt) < 0) { pad.t = .14; padMove(box, d, !v); }
-    if (box === $('kcard') && ry) $('kwrap').scrollTop += ry * 900 * dt; if (hit(0)) padPress(box);
-    else if (hit(1) || hit(9)) { if (box === $('kcard')) shutKeys(); else if (box === $('wcard')) shutPick(); else if (box === $('pcard')) [$('pback'), $('pback2')].find(b => b.offsetParent).click(); else if (box === $('card') && ($('jump') || war.on && !war.res)) box.querySelector('.row:last-child button').click(); else if (hit(9)) padPress(box); }
+    if ((box === $('kcard') || box === $('scard') || box === $('jcard')) && ry) box.parentNode.scrollTop += ry * 900 * dt; if (hit(0)) padPress(box);
+    else if (hit(1) || hit(9)) { if (box === $('jcard')) shutJr(); else if (box === $('scard')) shutSet(); else if (box === $('kcard')) shutKeys(); else if (box === $('wcard')) shutPick(); else if (box === $('pcard')) [$('pback'), $('pback2')].find(b => b.offsetParent).click(); else if (box === $('card') && ($('jump') || war.on && !war.res)) box.querySelector('.row:last-child button').click(); else if (hit(9)) padPress(box); }
   } else {
     pad.dir = 0; pad.x = clamp(lx + (war.on ? 0 : dx), -1, 1); pad.y = clamp(-ly - (war.on ? 0 : dy), -1, 1); if (war.on) { if (hit(12)) squad(war.n + 1); if (hit(13)) squad(war.n - 1); if (hit(1)) attack(); if (hit(2)) follow(); if (hit(14) || hit(15)) nextAim(); } pad.run = down(7) || down(6);
-    if (rx || ry) { const c = v => v * (.35 + .65 * abs(v)); camY -= c(rx) * 3.1 * dt; if (fps) eyeP = clamp(eyeP - c(ry) * 2.2 * dt, -1.2, 1.3); else camP += c(ry) * 1.5 * dt; dragT = 1.6; }
+    if (rx || ry) { const c = v => v * (.35 + .65 * abs(v)); camY -= c(rx) * 3.1 * dt * set.look; if (fps) eyeP = clamp(eyeP - c(ry) * 2.2 * dt * tilt(), -1.2, 1.3); else camP += c(ry) * 1.5 * dt * tilt(); dragT = 1.6; }
     if (hit(0)) act(); if (hit(2) && !war.on) alarm(); if (hit(3)) view(!fps); if (hit(9)) pause();
   }
   pad.was = g.buttons.map((b, i) => down(i));
@@ -1705,7 +1830,7 @@ const draw = dt => {
     uW.value.set(wx.rain, wx.cover); skyT.value += dt; skyC.value.copy(cam.position); rain3.count = floor(rain3.full * (wx.rain < .02 ? 0 : wx.rain)); snow3.count = floor(snow3.full * (wx.snow < .02 ? 0 : wx.snow));
     wx.lvl = lerp(wx.lvl, ch !== FLOOD || mode === 'title' ? -1.2 : prog < 3 ? -.25 + prog * .12 : prog < 6 ? .55 : prog < 7 ? .5 : prog < 8 ? .2 : -1.2, min(1, dt * .5)); flood3.visible = wx.lvl > -.9; flood3.position.y = wx.lvl + (calm ? 0 : sin(t * 1.1) * .03);
     wx.flash = max(0, wx.flash - dt * 2.2); ray.visible = !(ch === WINTER && prog >= 9);
-    if (hum && hum.wg) { const w = max(wx.rain, wx.snow * .45); hum.wg.gain.value = muted || mode === 'title' ? 0 : w * (topside ? .05 : .012); hum.wf.frequency.value = (wx.rain > wx.snow ? 1900 : 420 + sin(t * .7) * 130) * (topside ? 1 : .35); }
+    if (hum && hum.wg) { const w = max(wx.rain, wx.snow * .45); hum.wg.gain.value = mode === 'title' ? 0 : w * (topside ? .05 : .012); hum.wf.frequency.value = (wx.rain > wx.snow ? 1900 : 420 + sin(t * .7) * 130) * (topside ? 1 : .35); }
   }
   sunD.set(cos(palNow.g) * cos(palNow.e), sin(palNow.e), sin(palNow.g) * cos(palNow.e)).normalize();
   uS.value.copy(sunD); sun.color.copy(palNow.s); sun.intensity = topside ? palNow.i : 0; { const px = 92 / 2048, sx = v1.set(sunD.z, 0, -sunD.x).normalize(), sy = v2.crossVectors(sunD, sx), a = P.x * sx.x + P.z * sx.z, b = P.x * sy.x + P.z * sy.z; sun.target.position.set(P.x, 0, P.z).addScaledVector(sx, Math.round(a / px) * px - a).addScaledVector(sy, Math.round(b / px) * px - b); sun.position.copy(sun.target.position).addScaledVector(sunD, 110); } // move the shadow map in whole texels, so edges do not shimmer
@@ -1779,7 +1904,7 @@ const draw = dt => {
     cam.position.copy(camPos); if (hurt > 0 && !calm) cam.position.y += sin(t * 70) * hurt * .3;
   }
   cam.lookAt(camAt); sky.position.copy(cam.position); $('hurt').style.opacity = max(hurt, mode === 'play' && P.energy < 35 && P.energy > 0 ? .38 + (calm ? 0 : sin(t * 5) * .16) : 0); $('frost').style.opacity = ch === WINTER && topside && mode !== 'title' ? clamp(1.05 - P.energy / 100, .15, 1) : 0;
-  if (hum) hum.f.frequency.value = topside ? 900 : 160;
+  if (hum) hum.f.frequency.value = topside ? 900 : 160; mix(dt);
   if (war.on) { warTags(); warMap(); trim(); } if (mode !== 'title') hud(); reflect(); finish(dt);
 };
 
@@ -1868,7 +1993,7 @@ const loop = n => {
 };
 const start = (n, s) => {
   sound(); $('title').hidden = true; $('hud').hidden = false; mode = 'play'; resize(); mode = 'title';
-  if (hum) hum.g.gain.value = muted ? 0 : .05;
+  if (hum) hum.g.gain.value = .05;
   if (!s) { s = { food: 16, pop: 24, eggs: 6, brood: 7, births: 0, stats: { eggs: 0, fed: 0, soil: 0, food: 0, met: 0, far: 0, lost: 0 } }; routes.length = pellets.length = 0; }
   food = s.food; pop = s.pop; stats = { ...s.stats }; eggs = s.eggs ?? eggs; brood = s.brood ?? brood; births = s.births || 0; const e3 = stats.e3, f3 = stats.f3;
   workers.length = min(workers.length, max(24, pop)); while (workers.length < min(46, pop)) addWorker();
@@ -1893,9 +2018,38 @@ const offer = () => {
   if (old && CH[old.ch] && old.ch > 0 && old.stats) { $('cont').hidden = false; $('cont').textContent = 'Continue as ' + CH[old.ch].n.toLowerCase(); $('cont').onclick = () => start(old.ch, old); }
 };
 offer();
-$('go').onclick = () => start(0); Promise.all(waits).then(() => { envOk = true; $('go').textContent = 'Hatch'; $('go').disabled = false; }, () => { $('go').textContent = 'Textures failed to load'; });
+
+load.ready = () => { if (load.first.size || !load.warm) return; envOk = true; $('go').textContent = 'Hatch'; $('go').disabled = false; $('go').onclick = () => start(0); };
+load.fail = () => { $('go').textContent = 'Could not load. Try again'; $('go').disabled = false; $('go').onclick = () => location.reload(); };
+load.show = () => {
+  const p = Math.floor(100 * load.got / load.all), done = !load.left.length && !load.busy; $('load').hidden = $('loadt').hidden = done; $('load').firstElementChild.style.width = p + '%'; $('load').setAttribute('aria-valuenow', p);
+  if (load.first.size || !load.warm) { if ($('go').disabled) { const a = window.ANT_FIRST, k = a.filter(k => !load.first.has(k)).reduce((s, k) => s + TX[k][1], 0) / a.reduce((s, k) => s + TX[k][1], 0); $('go').textContent = k < 1 ? `Loading ${Math.floor(k * 100)}%` : 'Almost ready'; } } else $('loadt').textContent = `You can start now. The rest of the garden is still loading: ${p}%`;
+};
+if (location.protocol === 'file:') { $('go').textContent = 'Run node dev.mjs to play'; load.left.length = 0; } else { load.show(); pump(); }
 const hot = window.claude && window.claude.hot;
 if (hot) { hot.snapshot && hot.snapshot(snap); hot.ready && hot.ready(d => { if (d && d.ch === 8 && !d.v) d.ch = FREE; if (d && d.on && CH[d.ch] && mode === 'title') start(d.ch, d); }); }
-P.h = 1.15; setGfx(gfx); requestAnimationFrame(loop);
+/* three.js builds its shaders one by one and freezes the page meanwhile, for seconds on a first visit. So the first frame is
+   run dry, only to collect them; the graphics driver builds them side by side, and the real ones then come from its cache.
+   The title and the nest are built before Hatch, everything else in the game a few at a time while you play. */
+const warmUp = async () => {
+  const g = gl.getContext(), ext = g.getExtension('KHR_parallel_shader_compile'); if (!ext) return;
+  const text = new Map(), parts = new Map(), names = new Map(), found = [], add = (m, k, v) => m.set(k, [...(m.get(k) || []), v]), real = {}, none = () => { }, rest = ms => new Promise(ok => setTimeout(ok, ms)); let soon = 0; const check = gl.debug.checkShaderErrors;
+  const fake = { shaderSource: (s, t) => text.set(s, t), compileShader: none, attachShader: (p, s) => add(parts, p, s), bindAttribLocation: (p, i, n) => add(names, p, [i, n]), linkProgram: p => found.push(p), useProgram: none, getProgramParameter: () => 0, drawArrays: none, drawElements: none, drawArraysInstanced: none, drawElementsInstanced: none };
+  const mats = new Set(), see = o => { if (o.material) for (const m of [].concat(o.material)) mats.add(m); };
+  try { for (const k in fake) { real[k] = g[k]; g[k] = fake[k]; } gl.debug.checkShaderErrors = false; gl.shadowMap.autoUpdate = false; draw(.016);
+    const all = scene.children; gl.setRenderTarget(gfx ? buf.s : null); try { scene.children = all.filter(o => o !== top3); gl.compile(scene, cam); } finally { scene.children = all; } soon = found.length; gl.compile(scene, cam); gl.setRenderTarget(null); }
+  finally { for (const k in real) delete g[k]; gl.debug.checkShaderErrors = check; gl.shadowMap.autoUpdate = true; for (const s of [scene, passA.s, passB.s]) s.traverse(see); for (const m of mats) m.dispose(); } // forget the dry ones
+  const build = async list => {
+    const made = list.map(p => {
+      const q = g.createProgram(); parts.get(p).forEach((s, i) => { const t = g.createShader(i ? g.FRAGMENT_SHADER : g.VERTEX_SHADER); g.shaderSource(t, text.get(s)); g.compileShader(t); g.attachShader(q, t); g.deleteShader(t); });
+      for (const [i, n] of names.get(p) || []) g.bindAttribLocation(q, i, n); g.linkProgram(q); return q;
+    });
+    for (const end = performance.now() + 15000; performance.now() < end && !made.every(p => g.getProgramParameter(p, ext.COMPLETION_STATUS_KHR));) await rest(30);
+    return () => made.forEach(p => g.deleteProgram(p));
+  };
+  const clear = await build(found.slice(0, soon)); setTimeout(clear, 4000); load.built = soon;
+  return async () => { for (let i = soon; i < found.length; i += 4) { await rest(120); (await build(found.slice(i, i + 4)))(); load.built = min(i + 4, found.length); } };
+};
+P.h = 1.15; setGfx(gfx); warmUp().catch(e => console.warn('Shaders were not built ahead', e)).then(later => { requestAnimationFrame(loop); requestAnimationFrame(() => setTimeout(() => { load.warm = true; load.ready(); if (later) later(); }, 0)); });
 window.antGame = { war, land: { blockers, sources, stones, SITES }, feed, bites: (h, v) => Math.ceil(30 / armour(v, jaws(h, 7)) - 1e-9), digEnd, door: i => warCross(i), zoom: v => zoom = v, hideMe: v => hideMe = v, fog, kill: (h, a) => hurtAnt(h, a, 99, h), snapSize: () => snapshot().length, mine, squad, follow, attack, sizeOf, liveOf, warEnter, freeze(v) { frozen = v; }, wx, lz, sl, quit, birds, set(o) { if ('pop' in o) { while (pop < o.pop) { pop++; addWorker(); } } if ('food' in o) food = o.food; }, P, keys, tick, draw, act, alarm, begin, shut, workers, spider, routes, alates, get s() { return { ch, prog, mode, food, pop, dug, near: near && near.label, stats, zone: P.zone, x: P.x, z: P.z, en: P.energy }; }, get guide() { return guide; }, face(a) { camY = a; }, look(p) { camP = p; }, eye(p) { eyeP = p; }, view, get fps() { return fps; } };
 }

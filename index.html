@@ -33,6 +33,9 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
 #title button{background:var(--sun);color:var(--ink);font-size:20px;padding:12px 30px}
 #title button.alt{background:var(--soil);color:var(--pale)}
 
+#title #loadt{font-size:16px;max-width:none;margin-top:-4px}
+#load{position:fixed;z-index:1;left:0;right:0;top:0;height:5px;background:rgba(43,18,7,.6);pointer-events:none}#load i{display:block;height:100%;width:0;background:var(--sun);transition:width .3s}
+
 #hud{position:fixed;inset:0;pointer-events:none}
 #task{position:absolute;left:16px;top:16px;width:min(330px,calc(100vw - 150px));background:var(--sun);color:var(--ink);border-radius:16px;padding:12px 16px 13px}
 #task h2{font-size:25px}
@@ -120,6 +123,13 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
 #kcard kbd{display:inline-block;background:var(--ink);color:var(--pale);font:800 14px/1 inherit;font-family:inherit;padding:4px 8px;border-radius:7px;margin:1px 0;white-space:nowrap}#ktouch{display:none}@media(pointer:coarse){#ktouch{display:block}}.touch #ktouch{display:block}
 @media(max-width:640px){#kcard{font-size:14px}#kcard kbd{font-size:12px;padding:4px 6px}#ktable td{padding-right:6px}}
 #wwrap{position:fixed;z-index:5;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.6);overflow:auto}#wcard{background:var(--sun);color:var(--ink);border-radius:24px;padding:clamp(20px,4vw,36px);width:min(500px,100%);font-size:17px;display:flex;flex-direction:column;gap:14px}#wcard h2{font-size:clamp(32px,7vw,46px)}
+#jwrap{position:fixed;z-index:6;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.6);overflow:auto}#jcard{background:var(--pale);color:var(--ink);border-radius:24px;padding:clamp(18px,4vw,34px);width:min(620px,100%);font-size:17px;display:flex;flex-direction:column;gap:12px;user-select:text;-webkit-user-select:text}#jcard h2{font-size:clamp(32px,7vw,46px)}
+#jpages h3{margin:0;font:inherit}.jhead{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:48px;padding:6px 4px;background:none;color:var(--ink);border-radius:0;border-top:2px solid rgba(43,18,7,.18);text-align:left;font-size:19px}.jhead small{font-size:14px;font-weight:600;text-align:right}.jhead[aria-expanded=true]{border-color:var(--ink)}
+.jbody{padding:2px 4px 16px;display:flex;flex-direction:column;gap:12px}.jbody h4{margin:0;font:400 22px/1.15 Caprasimo,"Cooper Black",Georgia,serif}.jbody ul{margin:0;padding-left:20px}.jbody li+li{margin-top:6px}.jfind{background:var(--sun);border-radius:14px;padding:12px 16px}.jfind h4{font-size:19px;margin-bottom:3px}.jfind.not{background:none;box-shadow:inset 0 0 0 2px rgba(43,18,7,.25)}.jfind.not h4{font:800 16px/1.3 Gabarito,sans-serif}
+#jcard .row{position:sticky;bottom:-16px;background:var(--pale);padding:10px 0;margin-bottom:-10px}#jcard .two{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+#jnew{position:absolute;left:16px;top:172px;pointer-events:auto;background:var(--pale);color:var(--ink);text-align:left;padding:8px 16px;max-width:min(280px,calc(100vw - 150px))}#jnew small{display:block;font-size:14px;font-weight:600}.war #jnew{top:auto;bottom:16px}@media(max-height:480px){#jnew{top:120px}}
+#swrap{position:fixed;z-index:6;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.6);overflow:auto}#scard{background:var(--sun);color:var(--ink);border-radius:24px;padding:clamp(20px,4vw,36px);width:min(460px,100%);font-size:17px;display:flex;flex-direction:column;gap:10px}#scard h2{font-size:clamp(32px,7vw,46px)}
+#scard label{font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:12px}#scard output{font-variant-numeric:tabular-nums}#scard .chk{justify-content:flex-start;min-height:44px}#scard input{accent-color:var(--ink);color-scheme:light;margin:0}#scard [type=range]{width:100%;height:32px;margin-top:-6px;cursor:pointer}#scard [type=checkbox]{width:24px;height:24px}#scard input:focus-visible{outline:3px solid var(--scent);outline-offset:2px}
 #wcols{display:flex;flex-direction:column;gap:8px}#wcols button{display:flex;align-items:center;gap:14px;min-height:50px;background:var(--pale);color:var(--ink);text-align:left}#wcols .sw{width:24px;height:24px}#wcols .by{margin-left:auto;font-weight:600}#wcols button:disabled{opacity:.6;cursor:default}
 #wcard .two{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
 #card table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}#card th{text-align:right;font-weight:600}#card td{text-align:right;padding:6px 0;border-top:2px solid rgba(43,18,7,.2)}#card th:first-child,#card td:first-child{text-align:left}#card td i{display:inline-block;width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px var(--ink);margin-right:10px;vertical-align:-2px}
@@ -142,6 +152,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
   <div id="tags" aria-hidden="true"></div>
   <section id="task" aria-live="polite"><h2 id="tname"></h2><p id="ttext"></p><div id="pips"></div><div id="score" class="waronly"><p>Time left <b id="sclock"></b></p><ol id="srows"></ol></div></section>
   <div id="stat"><button id="menu">Menu</button><canvas id="map" class="waronly" role="img" aria-label="Map of the garden with every nest and ant"></canvas><dl><dt class="rate" hidden>FPS</dt><dd class="rate" id="nrate" hidden></dd><dt>Ants</dt><dd id="nants"></dd><dt class="waronly">Eggs</dt><dd class="waronly" id="neggs"></dd><dt class="waronly">Larvae</dt><dd class="waronly" id="nbrood"></dd><dt>Food</dt><dd id="nfood"></dd><dt class="waronly">Level</dt><dd class="waronly" id="nlvl"></dd><dt class="waronly" id="nnextl"></dt><dd class="waronly" id="nnext"></dd><dt class="waronly">Killed</dt><dd class="waronly" id="nkill"></dd><dt class="waronly">Lost</dt><dd class="waronly" id="nlost"></dd></dl><div id="party" hidden><ul id="plist"></ul></div></div>
+  <button id="jnew" hidden><small>New in your journal</small><span id="jnewt"></span></button>
   <div id="dot" hidden></div><svg id="way" viewBox="-50 -50 100 100" aria-hidden="true" hidden><path d="M0-47 9-30 0-34-9-30Z"/></svg>
   <div id="stick"><i></i></div>
   <div id="foot">
@@ -157,14 +168,25 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
   </div>
 </div>
 <div id="fade"></div>
+<div id="load" role="progressbar" aria-label="Loading pictures" aria-valuemin="0" aria-valuemax="100"><i></i></div>
 <main id="title">
   <img id="logo" src="logo.webp" width="480" height="480" alt="">
   <h1>Ant Colony</h1>
   <p id="intro">Live one worker's whole life, from soft new hatchling to the oldest forager in the garden. Then hatch again, and face floods, a lizard, a white slug and the snow.</p>
-  <div class="row"><button id="go" disabled>Loading</button><button id="cont" class="alt" hidden>Continue</button><button id="gowar" class="alt">Colony war</button><button id="popen" class="alt" hidden>Play with friends</button><button id="gokeys" class="alt">Controls</button></div>
+  <div class="row"><button id="go" disabled>Loading</button><button id="cont" class="alt" hidden>Continue</button><button id="gowar" class="alt">Colony war</button><button id="popen" class="alt" hidden>Play with friends</button><button id="gokeys" class="alt">Controls</button><button id="gojr" class="alt">Journal</button><button id="goset" class="alt">Settings</button></div>
+  <p id="loadt" hidden></p>
 </main>
 <div id="wrap" hidden><section id="card" role="dialog" aria-modal="true" aria-labelledby="ch"></section></div>
 <div id="kwrap" hidden><section id="kcard" role="dialog" aria-modal="true" aria-labelledby="kh"><h2 id="kh">Controls</h2><p id="ktouch"><b>On a phone:</b> move with the round stick, drag anywhere else to look around, and tap the buttons to do things. Hold the pink button to talk.</p><table id="ktable"></table><label>Gamepad button names <select id="kpad"><option>Xbox</option><option>PlayStation</option><option>Nintendo</option></select></label><p id="kfound"></p><div class="row"><button id="kback">Back</button></div></section></div>
+<div id="jwrap" hidden><section id="jcard" role="dialog" aria-modal="true" aria-labelledby="jh"><h2 id="jh">Field journal</h2><p id="jcount"></p><div id="jpages"></div><div class="row"><button id="jback">Back</button><button id="jall" class="two"></button></div></section></div>
+<div id="swrap" hidden><section id="scard" role="dialog" aria-modal="true" aria-labelledby="sh"><h2 id="sh">Settings</h2>
+  <label for="svol">Game volume <output id="svolt" for="svol"></output></label><input id="svol" type="range" min="0" max="100" step="5">
+  <label for="smus">Music <output id="smust" for="smus"></output></label><input id="smus" type="range" min="0" max="100" step="5">
+  <label for="slook">Look sensitivity <output id="slookt" for="slook"></output></label><input id="slook" type="range" min="25" max="300" step="5">
+  <label class="chk"><input id="sinv" type="checkbox"> Invert looking up and down</label>
+  <label id="sgfxl">Graphics <select id="sgfx"><option value="auto">Automatic</option><option value="2">High</option><option value="1">Medium</option><option value="0">Low</option></select></label>
+  <label class="chk"><input id="srate" type="checkbox"> Show frames per second</label>
+  <div class="row"><button id="sback">Back</button></div></section></div>
 <div id="wwrap" hidden><section id="wcard" role="dialog" aria-modal="true" aria-labelledby="wh"><h2 id="wh"></h2><p id="wtext"></p><div id="wcols"></div><div class="row"><button id="wback" class="two">Back</button></div></section></div>
 <button id="ptalk" hidden aria-pressed="false"><b class="k">C</b><span>Talk</span></button>
 <div id="pnote" role="status" hidden></div>
@@ -188,6 +210,7 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
 </section></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="textures.js"></script>
+<script src="sounds.js"></script>
 <script src="game.js"></script>
 <script src="party.js"></script>
 </body>
