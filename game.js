@@ -2175,14 +2175,16 @@ const quit = () => {
   keys.clear(); stick.x = stick.y = 0; laid = []; alates.length = 0; spider.on = false; lz.on = false; lz.off = null; sl.on = false; sl.goo = 0; hurt = 0; toastT = 0; if (hum) hum.g.gain.value = 0;
   teleport('top', 3.4, 6.2, 1.15); P.carry = null; P.kx = P.kz = 0; P.amp = 0; P.tint.copy(COL.dark); resize(); offer(); ($('cont').hidden ? $('go') : $('cont')).focus({ preventScroll: true });
 };
+const goName = () => { $('title').classList.toggle('back', !$('cont').hidden); if (!$('go').disabled && envOk) $('go').textContent = $('cont').hidden ? 'Hatch' : 'New colony'; }; // with a colony saved, Continue is the main button
 const offer = () => {
   let old = null; try { old = JSON.parse(localStorage.getItem('ant-life') || kept); } catch (e) { try { old = JSON.parse(kept); } catch (e) { } }
   if (old && old.ch === 8 && !old.v) old.ch = FREE; // saved before the weather stages existed
   if (old && CH[old.ch] && old.ch > 0 && old.stats) { $('cont').hidden = false; $('cont').textContent = 'Continue as ' + CH[old.ch].n.toLowerCase(); $('cont').onclick = () => start(old.ch, old); }
+  goName();
 };
 offer();
 
-load.ready = () => { if (load.first.size || !load.warm) return; envOk = true; $('go').textContent = 'Hatch'; $('go').disabled = false; $('go').onclick = () => start(0); };
+load.ready = () => { if (load.first.size || !load.warm) return; envOk = true; $('go').disabled = false; goName(); $('go').onclick = () => start(0); };
 load.fail = () => { $('go').textContent = 'Could not load. Try again'; $('go').disabled = false; $('go').onclick = () => location.reload(); };
 load.show = () => {
   const p = Math.floor(100 * load.got / load.all), done = !load.left.length && !load.busy; $('load').hidden = $('loadt').hidden = done; $('load').firstElementChild.style.width = p + '%'; $('load').setAttribute('aria-valuenow', p);

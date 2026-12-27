@@ -31,7 +31,12 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
 #title p{font-size:20px;max-width:34ch}
 .row{display:flex;flex-wrap:wrap;gap:10px}
 #title button{background:var(--sun);color:var(--ink);font-size:20px;padding:12px 30px}
-#title button.alt{background:var(--soil);color:var(--pale)}
+#title button.alt{background:var(--soil);color:var(--pale);padding:10px 22px;font-size:18px}
+#go,#cont{min-width:200px}#title #cont:not([hidden])+#go{background:rgba(43,18,7,.62);color:var(--pale);box-shadow:inset 0 0 0 2px var(--pale);min-width:0}
+#more{gap:4px 26px}#title #more button{background:none;color:var(--pale);font-size:17px;padding:0;min-height:44px;border-radius:6px;text-decoration:underline;text-decoration-color:rgba(255,246,220,.45);text-underline-offset:5px;text-shadow:0 1px 4px #1e0a00,0 0 12px #1e0a00}#title #more button:hover{text-decoration-color:currentColor}
+@media(min-width:900px){#more{position:absolute;right:clamp(20px,5vw,64px);bottom:clamp(20px,5vw,64px)}}
+@media(max-height:560px){#title{gap:8px}#title .row button{padding-top:8px;padding-bottom:8px}#title h1{font-size:48px}#title #intro{display:none}}
+#title.back #intro{display:none}@media(max-width:400px){#title h1{font-size:14.4vw}}@media(max-height:640px) and (max-width:480px){#title #intro{display:none}}
 
 #title #loadt{font-size:16px;max-width:none;margin-top:-4px}
 #load{position:fixed;z-index:1;left:0;right:0;top:0;height:5px;background:rgba(43,18,7,.6);pointer-events:none}#load i{display:block;height:100%;width:0;background:var(--sun);transition:width .3s}
@@ -179,7 +184,9 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline
   <img id="logo" src="logo.webp" width="480" height="480" alt="">
   <h1>Ant Colony</h1>
   <p id="intro">Live one worker's whole life, from soft new hatchling to the oldest forager in the garden. Then hatch again, and face floods, a lizard, a white slug and the snow.</p>
-  <div class="row"><button id="go" disabled>Loading</button><button id="cont" class="alt" hidden>Continue</button><button id="gowar" class="alt">Colony war</button><button id="popen" class="alt" hidden>Play with friends</button><button id="goch" class="alt">Chapters</button><button id="gokeys" class="alt">Controls</button><button id="gojr" class="alt">Journal</button><button id="goset" class="alt">Settings</button></div>
+  <div class="row"><button id="cont" hidden>Continue</button><button id="go" disabled>Loading</button></div>
+  <div class="row"><button id="goch" class="alt">Chapters</button><button id="gowar" class="alt">Colony war</button><button id="popen" class="alt" hidden>Play with friends</button></div>
+  <div class="row" id="more"><button id="gojr">Journal</button><button id="gokeys">Controls</button><button id="goset">Settings</button></div>
   <p id="loadt" hidden></p>
 </main>
 <div id="wrap" hidden><section id="card" role="dialog" aria-modal="true" aria-labelledby="ch"></section></div>
