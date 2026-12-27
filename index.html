@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ant Colony</title>
+<link rel="icon" type="image/png" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<meta name="claude:search" content="A 3D first-person ant simulation game, with a third-person view, played by keyboard and mouse, touch or gamepad. The player lives one garden ant worker's whole life: hatching, nursing larvae, digging, foraging with scent trails, herding aphids, fighting a spider, sending off winged queens, growing old, then a second life facing heavy rain, a giant lizard, a white slug and snow. In a colony war for up to five players, each leads a hive marked in their own colour and raids the others. Realistic photo-scanned soil and rock, giant sunlit grass above, a dark earthen nest below, bold yellow cards. Also: ant colony simulator, bug life adventure, insect life cycle game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Gabarito:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:dark;--sun:#ffd02e;--ink:#2b1207;--soil:#2b1207;--pale:#fff6dc;--scent:#ff4d9d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#1a0b05;color:var(--pale);font:16px/1.45 Gabarito,"Trebuchet MS",sans-serif;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+h1,h2{font:400 44px/1.05 Caprasimo,"Cooper Black",Georgia,serif;margin:0;text-wrap:balance}
+p{margin:0}
+[hidden]{display:none!important}
+button,select{font:inherit;font-weight:800;min-height:44px;border:0;border-radius:12px;padding:8px 18px;cursor:pointer;background:var(--ink);color:var(--pale)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--scent);outline-offset:3px}
+.pad button:focus,.pad select:focus,.pad input:focus{outline:4px solid var(--scent)!important;outline-offset:3px}
+.vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(20,6,0,.5))}
+#fade{position:fixed;inset:0;background:#120702;pointer-events:none;opacity:0;transition:opacity .22s}
+#frost{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .5s;background-size:420px;-webkit-mask-image:radial-gradient(ellipse at center,transparent 52%,#000 105%);mask-image:radial-gradient(ellipse at center,transparent 52%,#000 105%)}
+#hurt{position:fixed;inset:0;pointer-events:none;opacity:0;box-shadow:inset 0 0 120px 30px #d3210c}
+
+#title{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:clamp(20px,5vw,64px);background:linear-gradient(to top,rgba(30,10,0,.72),transparent 62%)}
+#logo{position:absolute;left:clamp(16px,3.4vw,44px);top:clamp(14px,3vw,36px);width:clamp(84px,min(17vw,24vh),190px);height:auto;filter:drop-shadow(0 6px 16px rgba(20,5,30,.5))}
+@media(max-height:560px){#logo{left:auto;right:16px;top:14px}}
+#title h1{font-size:clamp(56px,9vw,130px);line-height:.88;color:var(--sun)}
+#title p{font-size:20px;max-width:34ch}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+#title button{background:var(--sun);color:var(--ink);font-size:20px;padding:12px 30px}
+#title button.alt{background:var(--soil);color:var(--pale)}
+
+#hud{position:fixed;inset:0;pointer-events:none}
+#task{position:absolute;left:16px;top:16px;width:min(330px,calc(100vw - 150px));background:var(--sun);color:var(--ink);border-radius:16px;padding:12px 16px 13px}
+#task h2{font-size:25px}
+#task p{font-weight:600;line-height:1.3;margin-top:4px}
+#pips{display:flex;gap:4px;margin-top:9px}
+#pips i{flex:1;height:7px;border-radius:4px;background:rgba(43,18,7,.22)}
+#pips i.on{background:var(--ink)}
+#stat{position:absolute;right:16px;top:16px;display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+#stat button{pointer-events:auto}
+#stat dl{margin:0;background:rgba(43,18,7,.86);border-radius:14px;padding:8px 14px;display:grid;grid-template-columns:auto auto;gap:0 12px;font-weight:600}
+#stat dd{margin:0;text-align:right;font-weight:800;color:var(--sun);font-variant-numeric:tabular-nums}
+#foot{position:absolute;left:0;right:0;bottom:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+#act{pointer-events:auto;background:var(--pale);color:var(--ink);font-size:18px;border-radius:30px;padding:9px 22px 9px 10px;display:flex;align-items:center;gap:10px}
+#act b{background:var(--ink);color:var(--sun);border-radius:20px;min-width:30px;padding:3px 9px;text-align:center}
+#toast{background:rgba(43,18,7,.88);border-radius:14px;padding:8px 18px;font-weight:600;max-width:min(520px,calc(100vw - 32px));text-align:center;transition:opacity .3s;opacity:0}
+#life{display:flex;width:min(760px,calc(100vw - 32px));gap:3px;font-size:14px;font-weight:600}
+#life span{flex:1;text-align:center;border-top:6px solid rgba(255,246,220,.35);padding-top:3px;white-space:nowrap;text-shadow:0 1px 4px #200a00,0 0 2px #200a00;opacity:.8}
+#life .was{border-color:var(--pale)}
+#life .now{border-color:var(--sun);color:var(--sun);opacity:1}
+#nrg{width:min(260px,60vw);height:12px;border-radius:8px;background:rgba(43,18,7,.8);overflow:hidden;padding:2px}
+#nrg i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#ff9d1f,var(--sun));width:100%}
+#nrgw{display:flex;gap:10px;align-items:center;font-weight:800;text-shadow:0 1px 4px #200a00}
+#dot{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--pale);box-shadow:0 0 0 2px rgba(43,18,7,.5)}
+#way{position:absolute;left:50%;top:50%;width:220px;height:220px;margin:-110px;overflow:visible}#way path{fill:var(--scent);stroke:#2b0014;stroke-width:1.5}
+#alarm{pointer-events:auto;background:var(--scent);color:#2b0014}
+
+#wrap{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.38);overflow:auto}
+#card{background:var(--sun);color:var(--ink);border-radius:24px;padding:clamp(20px,4vw,36px);width:min(560px,100%);display:flex;flex-direction:column;gap:14px;font-size:17px}
+#card h2{font-size:clamp(34px,7vw,50px)}
+#card ul{margin:0;padding-left:20px}#card li+li{margin-top:6px}
+#srows .sw{box-shadow:0 0 0 2px var(--pale),0 0 0 4px var(--ink);width:13px;height:13px;margin-left:4px}
+#card .do{font-weight:800}
+#card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:0}
+#card dd{margin:0;font:400 32px/1 Caprasimo,Georgia,serif}
+#card select{font-size:16px;max-width:100%}
+#card .two{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+#keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px}
+#keys b{font-weight:800}
+
+#stick{position:absolute;left:22px;bottom:92px;width:128px;height:128px;border-radius:50%;background:rgba(255,246,220,.2);box-shadow:inset 0 0 0 3px rgba(255,246,220,.5);pointer-events:auto;touch-action:none;display:none}
+#stick i{position:absolute;left:38px;top:38px;width:52px;height:52px;border-radius:50%;background:var(--sun)}
+.touch #stick{display:block}.touch #act{position:absolute;right:16px;bottom:128px;max-width:calc(100vw - 186px)}.touch #alarm{position:absolute;right:16px;bottom:200px}
+.touch .k{display:none}.touch #act{padding-left:20px}
+@media(max-width:640px){#life span{font-size:0;padding:0}#life .now{font-size:14px;overflow:visible}#task h2{font-size:21px}#task{padding:10px 13px}}
+@media(max-height:480px){#life{display:none}#stick{bottom:22px}}
+
+#party{background:rgba(43,18,7,.86);border-radius:14px;padding:8px 14px;max-width:190px;font-weight:600}
+#party ul,#pwho{list-style:none;margin:0;padding:0}
+#party li,#pwho span{padding:0 0 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#party li::before,#pwho span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;box-shadow:inset 0 0 0 2px currentColor;opacity:.6}
+#party .live,#pwho .live{font-weight:800}#party .live::before,#pwho .live span::before{background:var(--scent);box-shadow:0 0 0 3px rgba(255,77,157,.4);opacity:1}
+#party .off{text-decoration:line-through;opacity:.6}
+#ptalk{position:fixed;z-index:3;right:16px;bottom:16px;background:var(--pale);color:var(--ink);border-radius:30px;touch-action:none;-webkit-touch-callout:none}
+#ptalk.live{background:var(--scent);color:#2b0014}
+#ptalk b{background:var(--ink);color:var(--sun);border-radius:20px;padding:3px 10px;margin-right:9px}
+.touch #ptalk{bottom:262px;width:84px;height:84px;padding:0;border-radius:50%;background:var(--scent);color:#2b0014}.touch #ptalk.live{background:var(--pale);box-shadow:0 0 0 7px var(--scent)}
+#pnote{position:fixed;z-index:6;left:50%;top:16px;transform:translateX(-50%);background:var(--scent);color:#2b0014;border-radius:14px;padding:8px 18px;font-weight:600;width:max-content;max-width:min(360px,calc(100vw - 32px));text-align:center;pointer-events:none}
+#pwrap{position:fixed;z-index:5;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.6);overflow:auto}
+#pcard{background:var(--sun);color:var(--ink);border-radius:24px;padding:clamp(20px,4vw,36px);width:min(500px,100%);font-size:17px}
+#pcard h2{font-size:clamp(32px,7vw,46px)}
+#pout,#pin,#pform{display:flex;flex-direction:column;gap:14px}#pcard h2{margin-bottom:10px}
+#pcard label{font-weight:800}#pcard input:not([type=checkbox]){display:block;width:100%;min-height:48px;margin-top:4px;border:2px solid var(--ink);border-radius:12px;background:var(--pale);color:var(--ink);font:600 18px Gabarito,sans-serif;padding:8px 14px;user-select:text;-webkit-user-select:text}
+#pcard #pcode{text-transform:uppercase;letter-spacing:.12em}#pcard #pcode::placeholder{letter-spacing:0;text-transform:none;color:#7a5a3c}
+#pcard input:focus-visible{outline:3px solid var(--scent);outline-offset:2px}
+#pcard .two{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}#pcard button:disabled{opacity:.6;cursor:default}
+#pwho li{display:flex;align-items:center;gap:12px;min-height:50px}#pwho span{flex:1}
+#pcard .chk{display:flex;align-items:center;gap:12px;min-height:44px}#popenmic{color-scheme:light;width:24px;height:24px;accent-color:var(--ink)}
+@media(max-width:640px){#pnote{top:290px}}
+#perr:empty{display:none}#perr{font-weight:800;color:#8a0f00}
+@media(max-height:480px){.touch #ptalk{bottom:16px;width:76px;height:76px}.touch #party{position:absolute;right:112px;top:0;width:max-content}}
+#map{position:static;inset:auto;width:226px;height:226px;border-radius:14px;border:4px solid var(--ink)}#stat #map.waronly{display:none}.war #stat #map.waronly{display:block}
+.waronly{display:none}.war .waronly{display:block}.war #life,.war #pips{display:none}.war #task{width:min(270px,calc(100vw - 150px))}
+.sw{display:inline-block;flex:none;width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px var(--ink)}
+#score{margin-top:9px;border-top:2px solid rgba(43,18,7,.25);padding-top:7px;font-weight:600}#score p{display:flex;justify-content:space-between;margin:0}#score b{font-variant-numeric:tabular-nums}
+#srows{list-style:none;margin:4px 0 0;padding:0}#srows li{display:flex;align-items:center;gap:10px;padding:2px 2px}#srows .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#srows .ct{font-variant-numeric:tabular-nums}#srows .me{font-weight:800}#srows .gone{opacity:.6}#srows .gone .nm{text-decoration:line-through}
+.war #cmd{pointer-events:auto;display:flex;flex-direction:column;gap:8px;align-items:center;background:rgba(43,18,7,.88);border-radius:18px;padding:10px 12px;max-width:calc(100vw - 24px)}
+.crow{display:flex;gap:10px;align-items:center;justify-content:center}#cless,#cmore{width:44px;padding:0;font-size:24px;line-height:1;background:var(--pale);color:var(--ink)}
+#cmid{min-width:232px;text-align:center}#cmid p{display:flex;flex-wrap:wrap;justify-content:center;gap:0 14px;font-weight:600;line-height:1.3}#cgo{color:var(--sun)}
+#cpips{display:flex;justify-content:center;gap:4px;height:18px;align-items:center;margin-bottom:3px}#cpips span{width:11px;height:14px;border-radius:50%;background:transparent;box-shadow:inset 0 0 0 2px var(--pale);opacity:.75}#cpips.many{gap:2px}#cpips.many span{width:6px;height:13px;box-shadow:inset 0 0 0 1px var(--pale)}#cpips.many .go{margin:0;box-shadow:0 0 0 1px var(--pale)}#cpips.many .out{height:3px;box-shadow:none}#cnext{width:44px;padding:0;font-size:22px;background:var(--pale);color:var(--ink);border-radius:50%}
+#cpips .go{box-shadow:0 0 0 2px var(--pale);opacity:1;margin:0 1px}#cpips .out{height:4px;border-radius:2px;background:var(--pale);box-shadow:none;opacity:.5}
+#cfollow,#cattack{background:var(--pale);color:var(--ink);border-radius:30px;white-space:nowrap}#cfollow b,#cattack b{background:var(--ink);color:var(--sun);border-radius:20px;padding:3px 10px;margin-right:9px}
+#tags{position:absolute;inset:0;overflow:hidden}#tags span{position:absolute;left:0;top:0;background:rgba(43,18,7,.82);border:3px solid;border-radius:12px;padding:1px 10px;font-weight:800;font-size:14px;white-space:nowrap}#tags .aim{font-size:17px;background:var(--ink)}
+#kwrap{position:fixed;z-index:6;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.6);overflow:auto}#kwrap[hidden]{display:none}#kcard{background:var(--sun);color:var(--ink);border-radius:24px;padding:clamp(16px,3vw,30px);width:min(680px,100%);box-sizing:border-box;font-size:16px;display:flex;flex-direction:column;gap:8px}#kcard h2{font-size:clamp(32px,6vw,44px)}#kcard p{margin:0}#kcard select{font-size:16px}
+#ktable{border-collapse:collapse;width:100%}#ktable th{text-align:left;font-weight:800}#ktable tbody th{padding:7px 0 1px;font:400 20px/1.1 Caprasimo,Georgia,serif}#kcard .row{position:sticky;bottom:-16px;background:var(--sun);padding:10px 0;margin-bottom:-10px}#ktable td{padding:2px 10px 2px 0;border-top:2px solid rgba(43,18,7,.16);width:33%}#ktable tbody tr:first-child+tr td{border-top:0}
+#kcard kbd{display:inline-block;background:var(--ink);color:var(--pale);font:800 14px/1 inherit;font-family:inherit;padding:4px 8px;border-radius:7px;margin:1px 0;white-space:nowrap}#ktouch{display:none}@media(pointer:coarse){#ktouch{display:block}}.touch #ktouch{display:block}
+@media(max-width:640px){#kcard{font-size:14px}#kcard kbd{font-size:12px;padding:4px 6px}#ktable td{padding-right:6px}}
+#wwrap{position:fixed;z-index:5;inset:0;display:grid;place-items:center;padding:16px;background:rgba(26,8,0,.6);overflow:auto}#wcard{background:var(--sun);color:var(--ink);border-radius:24px;padding:clamp(20px,4vw,36px);width:min(500px,100%);font-size:17px;display:flex;flex-direction:column;gap:14px}#wcard h2{font-size:clamp(32px,7vw,46px)}
+#wcols{display:flex;flex-direction:column;gap:8px}#wcols button{display:flex;align-items:center;gap:14px;min-height:50px;background:var(--pale);color:var(--ink);text-align:left}#wcols .sw{width:24px;height:24px}#wcols .by{margin-left:auto;font-weight:600}#wcols button:disabled{opacity:.6;cursor:default}
+#wcard .two{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+#card table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}#card th{text-align:right;font-weight:600}#card td{text-align:right;padding:6px 0;border-top:2px solid rgba(43,18,7,.2)}#card th:first-child,#card td:first-child{text-align:left}#card td i{display:inline-block;width:16px;height:16px;border-radius:50%;box-shadow:0 0 0 2px var(--ink);margin-right:10px;vertical-align:-2px}
+.touch.war #act{bottom:236px}.touch.war #cmd{margin-bottom:0}.touch.war #stick{bottom:170px}.touch.war #ptalk{bottom:312px}
+@media(max-width:640px){#map{width:144px;height:144px}.war #task{width:min(240px,calc(100vw - 184px));padding:10px 12px}.war #task p#ttext{font-size:14px}#tags span{font-size:12px}}
+@media(max-height:480px){#map{width:146px;height:146px}.war #stat{display:grid;grid-template-columns:auto auto;justify-items:end;align-items:start}.war #stat #map{grid-row:1/3;grid-column:2}.war #stat #menu{grid-column:1;grid-row:1}.war #stat dl{grid-column:1;grid-row:2;padding:5px 12px;font-size:14px;line-height:1.25}.war #cmd{padding:6px 10px;gap:4px}.war #ttext{display:none}#score{margin-top:4px;padding-top:4px;font-size:14px}#srows li{padding:0}.war #task{width:min(230px,calc(100vw - 150px))}.touch.war #act{bottom:112px}.touch.war #stick{bottom:22px}.touch.war #ptalk{bottom:16px}#cpips{display:none}#cmid{min-width:170px}}
+#nrgw{display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;border-radius:16px;padding:8px 14px;font-size:19px;font-weight:800;text-shadow:none;--hp:#3fd15a;box-sizing:border-box;width:min(440px,calc(100vw - 24px))}
+#nrg{position:relative;flex:1;width:auto;height:24px;background:#5a3a28;border:0;border-radius:8px;overflow:hidden}#nrg i{position:absolute;left:0;top:0;bottom:0;height:auto;background:var(--hp);border-radius:0;transition:none}#nrg .lag{background:#fff;transition:width .5s .25s}
+#hpn{min-width:42px;text-align:right;font-size:24px;line-height:1;font-variant-numeric:tabular-nums}#nrgw.mid{--hp:#ffb52e}#nrgw.low{--hp:#ff3b30;box-shadow:0 0 0 4px #ff3b30}
+@media(prefers-reduced-motion:no-preference){#nrgw.hit{animation:hit .3s}#nrgw.low{animation:low .7s infinite alternate}@keyframes hit{30%{transform:translateX(-7px)}65%{transform:translateX(6px)}}@keyframes low{to{box-shadow:0 0 0 8px rgba(255,59,48,.55)}}}
+#cmd .dim{opacity:.5}#nnext[hidden],#nnextl[hidden]{display:none!important}
+@media(max-height:480px){#nrgw{padding:4px 12px;font-size:15px}#nrg{height:16px}#hpn{font-size:18px}}
+@media(min-height:481px){.touch.war #act{bottom:262px}.touch.war #stick{bottom:196px}.touch.war #ptalk{bottom:338px}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="3D view of the ant nest and garden"></canvas>
+<div class="vig"></div><div id="frost"></div><div id="hurt"></div>
+<div id="hud" hidden>
+  <div id="tags" aria-hidden="true"></div>
+  <section id="task" aria-live="polite"><h2 id="tname"></h2><p id="ttext"></p><div id="pips"></div><div id="score" class="waronly"><p>Time left <b id="sclock"></b></p><ol id="srows"></ol></div></section>
+  <div id="stat"><button id="menu">Menu</button><canvas id="map" class="waronly" role="img" aria-label="Map of the garden with every nest and ant"></canvas><dl><dt>Ants</dt><dd id="nants"></dd><dt class="waronly">Eggs</dt><dd class="waronly" id="neggs"></dd><dt class="waronly">Larvae</dt><dd class="waronly" id="nbrood"></dd><dt>Food</dt><dd id="nfood"></dd><dt class="waronly">Level</dt><dd class="waronly" id="nlvl"></dd><dt class="waronly" id="nnextl"></dt><dd class="waronly" id="nnext"></dd><dt class="waronly">Killed</dt><dd class="waronly" id="nkill"></dd><dt class="waronly">Lost</dt><dd class="waronly" id="nlost"></dd></dl><div id="party" hidden><ul id="plist"></ul></div></div>
+  <div id="dot" hidden></div><svg id="way" viewBox="-50 -50 100 100" aria-hidden="true" hidden><path d="M0-47 9-30 0-34-9-30Z"/></svg>
+  <div id="stick"><i></i></div>
+  <div id="foot">
+    <div id="toast" role="status"></div>
+    <button id="alarm" hidden><b class="k">Q</b> Raise the alarm</button>
+    <button id="act" hidden><b class="k">E</b><span id="alabel"></span></button>
+    <div id="cmd" class="waronly">
+      <div class="crow"><button id="cless" aria-label="Fewer ants">−</button><div id="cmid"><div id="cpips" aria-hidden="true"></div><p><b id="cgo"></b><span id="cstay"></span><span id="cout"></span></p></div><button id="cmore" aria-label="More ants">+</button><b id="cnum" hidden></b></div>
+      <div class="crow"><button id="cfollow"><b class="k">Q</b><span>Recruit</span></button><button id="cattack"><b class="k">F</b><span>Attack</span></button><button id="cnext" aria-label="Next nest" hidden>&#8644;</button></div>
+    </div>
+    <div id="nrgw"><b id="hpl">Energy</b><div id="nrg"><i class="lag"></i><i></i></div><b id="hpn">100</b></div>
+    <div id="life"></div>
+  </div>
+</div>
+<div id="fade"></div>
+<main id="title">
+  <img id="logo" src="logo.webp" width="480" height="480" alt="">
+  <h1>Ant Colony</h1>
+  <p id="intro">Live one worker's whole life, from soft new hatchling to the oldest forager in the garden. Then hatch again, and face floods, a lizard, a white slug and the snow.</p>
+  <div class="row"><button id="go" disabled>Loading</button><button id="cont" class="alt" hidden>Continue</button><button id="gowar" class="alt">Colony war</button><button id="popen" class="alt" hidden>Play with friends</button><button id="gokeys" class="alt">Controls</button></div>
+</main>
+<div id="wrap" hidden><section id="card" role="dialog" aria-modal="true" aria-labelledby="ch"></section></div>
+<div id="kwrap" hidden><section id="kcard" role="dialog" aria-modal="true" aria-labelledby="kh"><h2 id="kh">Controls</h2><p id="ktouch"><b>On a phone:</b> move with the round stick, drag anywhere else to look around, and tap the buttons to do things. Hold the pink button to talk.</p><table id="ktable"></table><label>Gamepad button names <select id="kpad"><option>Xbox</option><option>PlayStation</option><option>Nintendo</option></select></label><p id="kfound"></p><div class="row"><button id="kback">Back</button></div></section></div>
+<div id="wwrap" hidden><section id="wcard" role="dialog" aria-modal="true" aria-labelledby="wh"><h2 id="wh"></h2><p id="wtext"></p><div id="wcols"></div><div class="row"><button id="wback" class="two">Back</button></div></section></div>
+<button id="ptalk" hidden aria-pressed="false"><b class="k">C</b><span>Talk</span></button>
+<div id="pnote" role="status" hidden></div>
+<div id="pwrap" hidden><section id="pcard" role="dialog" aria-modal="true" aria-labelledby="ph">
+  <h2 id="ph">Play with friends</h2>
+  <div id="pout">
+    <p>Talk with up to four friends, and lead your ants against theirs in a colony war.</p>
+    <form id="pform">
+      <label>Your name <input id="pname" maxlength="16" autocomplete="nickname"></label>
+      <label>Party code <input id="pcode" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="From a friend"></label>
+      <p id="perr" role="alert"></p>
+      <div class="row"><button id="pjoin">Join party</button><button id="pmake" type="button" class="two">Start a new party</button><button id="pback" type="button" class="two">Back</button></div>
+    </form>
+  </div>
+  <div id="pin" hidden>
+    <p id="pcount"></p>
+    <ul id="pwho"></ul>
+    <label class="chk"><input id="popenmic" type="checkbox"> Keep my microphone on</label>
+    <div class="row"><button id="pwar">Colony war</button><button id="pcopy">Copy invite link</button><button id="phear" hidden>Turn on sound</button><button id="pback2" class="two">Back</button><button id="pleave" class="two">Leave party</button></div>
+  </div>
+</section></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="textures.js"></script>
+<script src="game.js"></script>
+<script src="party.js"></script>
+</body>
+</html>
