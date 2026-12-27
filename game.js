@@ -731,6 +731,7 @@ const UPS = {
   bite: ['Stronger jaws', 'Your bites do a quarter more damage.', 'Your ants bite harder.'], legs: ['Quicker legs', 'You walk and run faster.', 'Your ants walk faster.'],
   shell: ['Thicker shell', 'Attacks take less of your energy.', 'Your ants take less damage.'], carry: ['Stronger back', 'Each load of food you store counts for one more.', 'The food you bring home counts for more.'],
   dig: ['Better digger', 'You move faster while you carry soil.', 'Each pellet clears more room.'], crop: ['Bigger stomach', 'You get tired more slowly.', 'Eggs and larvae grow faster.'] };
+antLang.learn({ CH, FINDS, QUIZ, REAL, FACT, UPS, ALT }); const textOf = antLang.src; // compare with textOf, not textContent: the page may be showing Chinese
 const NOKIT = { bite: 0, legs: 0, shell: 0, carry: 0, dig: 0, crop: 0 }, kit = { ...NOKIT }, tidyKit = o => Object.fromEntries(Object.keys(UPS).map(k => [k, clamp(Math.floor(+(o || {})[k]) || 0, 0, 2)]));
 let paid = [], owed = 0, far = 0;                            // stages that have given this colony an improvement, choices still to make, the furthest stage reached
 const kitFrom = s => { Object.assign(kit, tidyKit(s && s.kit)); paid = s && Array.isArray(s.paid) ? s.paid.filter(n => n >= 0 && n < FREE) : []; owed = s ? clamp(Math.floor(+s.owed) || 0, 0, FREE) : 0; far = s ? clamp(Math.floor(+s.far) || s.ch || 0, 0, FREE) : 0; };
@@ -855,11 +856,11 @@ const hud = () => {
   const hp = clamp(Math.ceil(P.energy), 0, 100), low = hp < 35; if (hp !== hpWas) { // the white part shows what you just lost
     if (hp < hpWas - 2) { $('nrgw').classList.remove('hit'); void $('nrgw').offsetWidth; $('nrgw').classList.add('hit'); } hpWas = hp; $('nrg').lastElementChild.style.width = $('nrg').firstElementChild.style.width = hp + '%'; $('hpn').textContent = hp; $('nrgw').classList.toggle('mid', hp < 65 && !low); $('nrgw').classList.toggle('low', low);
   }
-  const hl = war.on ? 'Health' : 'Energy'; if ($('hpl').textContent !== hl) $('hpl').textContent = hl;
+  const hl = war.on ? 'Health' : 'Energy'; if (textOf($('hpl')) !== hl) $('hpl').textContent = hl;
   const w = guide.find((q, i) => i && dist(P, q) > 2.5) || guide.goal; $('way').toggleAttribute('hidden', !fps || !w || war.on && dist(P, w) < 3); $('dot').hidden = !fps;
   if (fps && w) $('way').style.transform = `rotate(${-wrap(atan2(w.x - P.x, w.z - P.z) - camY)}rad)`;
   $('alarm').hidden = war.on || !(P.zone === 'top' && spider.on && spider.st !== 'flee' && alarmT <= 0 && dist(P, spider) < 48 && ch >= 3);
-  $('act').hidden = !near; if (near && $('alabel').textContent !== near.label) $('alabel').textContent = near.label;
+  $('act').hidden = !near; if (near && textOf($('alabel')) !== near.label) $('alabel').textContent = near.label;
 };
 const pause = () => {
   if (mode !== 'play') return; if (war.on) return warPause();
@@ -1570,7 +1571,7 @@ const span = (cls, text) => { const e = document.createElement('span'); if (cls)
 let warKey = '';
 const warHud = () => {
   const m = mine(), v = war.hv[war.aim], live = m ? m.live : 0, home = m ? m.home : 0, near = m && atHome(m), go = m ? m.fol || (near ? min(war.n, home) : 0) : 0;
-  const t = warTask(m); if ($('ttext').textContent !== t) $('ttext').textContent = t; if ($('tname').textContent !== 'Colony war') $('tname').textContent = 'Colony war';
+  const t = warTask(m); if (textOf($('ttext')) !== t) $('ttext').textContent = t; if (textOf($('tname')) !== 'Colony war') $('tname').textContent = 'Colony war';
   const H = war.hv.filter(h => h.on), key = [war.aim, war.n, near, clockText(), live, home, war.q, m && [m.fol, m.raid, m.food, m.brood, m.eggs, m.lvl, m.pot, m.dug, m.lost, m.kill], ...H.map(h => [h.col, h.lvl, h.own, h.brood, sizeOf(h), h.out, h.qhp > 0])].join(); if (key === warKey) return; warKey = key;
   $('sclock').textContent = clockText(); $('srows').replaceChildren(...H.slice().sort((a, b) => rankOf(b) - rankOf(a)).map(h => { const li = document.createElement('li'), s = span('sw'); s.style.background = PAINT[h.col].h; li.append(s, span('nm', nameOf(h)), span('ct', h.out ? 'Out' : h.qhp > 0 ? sizeOf(h) : 'No queen, ' + sizeOf(h))); li.className = (h === m ? 'me' : '') + (h.out ? ' gone' : ''); return li; }));
   $('nants').textContent = m ? `${live} of ${spaceOf(m)}` : live; $('nfood').textContent = m ? m.food : 0; $('nbrood').textContent = m ? m.brood : 0; $('neggs').textContent = m ? m.eggs : 0; $('nlvl').textContent = m ? `${m.lvl} of 5` : ''; $('nnextl').textContent = m && m.lvl < 5 ? GROW[m.lvl] : 'Next'; $('nnextl').hidden = $('nnext').hidden = !m || m.lvl > 4; $('nnext').textContent = m && m.lvl < 5 ? `${m.pot} of ${COST[m.lvl]}` : 'Done'; $('nlost').textContent = m ? m.lost : 0; $('nkill').textContent = m ? m.kill : 0; if (!m) return;
@@ -1582,7 +1583,7 @@ const tags = [], warTags = () => { // names and nests, floating in the view
   const L = [], u = war.hv[P.inn]; if (u) { L.push([QP.x, 6.5, QP.z, u.qhp > 0 ? u.qhp < QUEEN * .97 ? 'Queen, hurt' : 'Queen' : 'No queen', u, 70], [BP.x, 6, BP.z, `${u.brood} larvae`, u, 70], [0, 5, 0, 'Way out', u, 70]); if (u === mine() && (u.dug < 1 || u.wall < DIG)) { const e = digEnd(); L.push([e.x, 5, e.z, u.dug < 1 ? `Dig here, ${Math.round((1 - u.dug) * DIG)} left` : 'Loose soil for the wall', u, 45]); } for (const h of war.hv) if (h.on && h !== mine() && h.own && !h.out && !(h.dead > 0) && h.b.inn === P.inn) L.push([h.b.x, (h.b.y || 0) + 3, h.b.z, nameOf(h), h, 60]); }
   else for (const h of war.hv) if (h.on) { if (h === mine()) L.push([h.x, topY(h.x, h.z) + 7, h.z, 'Your nest', h, 0]); else { h.known && L.push([h.x, topY(h.x, h.z) + 7, h.z, h.out ? `${nameOf(h)}, gone` : h.qhp <= 0 ? `${nameOf(h)}, no queen` : h.qhp < QUEEN * .97 ? `${nameOf(h)}, queen hurt` : `${nameOf(h)}, level ${h.lvl}, ${h.brood} larvae`, h, 0]); if (h.own && !h.out && !(h.dead > 0) && h.b.inn < 0 && sight(h.b)) L.push([h.b.x, (h.b.y || 0) + 3, h.b.z, nameOf(h), h, 60]); } }
   while (tags.length < L.length) { const s = span(''); tags.push(s); $('tags').append(s); }
-  tags.forEach((s, i) => { const q = L[i]; let on = !!q; if (on) { v1.set(q[0], q[1], q[2]); const far = v1.distanceTo(cam.position); v1.project(cam); on = v1.z < 1 && abs(v1.x) < 1.05 && abs(v1.y) < 1.05 && (!q[5] || far < q[5]); if (on) { s.style.transform = `translate(${((v1.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v1.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-50%)`; if (s.textContent !== q[3]) s.textContent = q[3]; s.style.borderColor = PAINT[q[4].col].h; s.className = q[4].i === war.aim && !q[5] ? 'aim' : ''; } } s.hidden = !on; });
+  tags.forEach((s, i) => { const q = L[i]; let on = !!q; if (on) { v1.set(q[0], q[1], q[2]); const far = v1.distanceTo(cam.position); v1.project(cam); on = v1.z < 1 && abs(v1.x) < 1.05 && abs(v1.y) < 1.05 && (!q[5] || far < q[5]); if (on) { s.style.transform = `translate(${((v1.x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - v1.y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,-50%)`; if (textOf(s) !== q[3]) s.textContent = q[3]; s.style.borderColor = PAINT[q[4].col].h; s.className = q[4].i === war.aim && !q[5] ? 'aim' : ''; } } s.hidden = !on; });
 };
 const tickWar = dt => {
   const id = meId(); if (id !== war.me) { const h = mine(); if (h) h.own = id; if (war.host === war.me) war.host = id; war.me = id; } // joined or left the voice party half way through
@@ -1714,7 +1715,7 @@ const shutPick = () => { $('wwrap').hidden = true; if (!war.on) P.paint = null; 
 $('wback').onclick = shutPick; $('gowar').onclick = openPick; addEventListener('ant-war', () => { if (war.on) return; filmEnd(); if (mode === 'play') pause(); openPick(); });
 addEventListener('keydown', e => { if ($('wwrap').hidden) return; if (e.code === 'Escape') { shutPick(); e.stopPropagation(); } if (e.code === 'Tab') { const f = [...$('wcard').querySelectorAll('button:not(:disabled)')], a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
 const warInvite = () => { // checked every frame while you are not in the war
-  const live = !!warNow(), t = live ? `Join ${(party() && party().name(war.known.host)) || 'your friend'}’s war` : 'Colony war'; if ($('gowar').textContent !== t) $('gowar').textContent = t;
+  const live = !!warNow(), t = live ? `Join ${(party() && party().name(war.known.host)) || 'your friend'}’s war` : 'Colony war'; if (textOf($('gowar')) !== t) $('gowar').textContent = t;
   if (!live || !war.ask || mode === 'wait' || mode === 'card' || mode === 'film') return; war.ask = false;
   if (mode === 'title') { if ($('wwrap').hidden) dispatchEvent(new CustomEvent('ant-note', { detail: 'A colony war has started. Press “' + t + '”.' })); return; }
   const who = esc((party() && party().name(war.known.host)) || 'A friend');

@@ -100,6 +100,12 @@ Each discovery has a picture (`tex/j-*.webp`, about 840 KB in all, loaded only w
 
 **Quiz** opens in the journal after three discoveries and asks up to five questions about what the player has found. Questions are in `QUIZ`; when a fact in `FINDS` changes, check its question too.
 
+## Languages
+
+English and Simplified Chinese. The switch is on the title screen and in Settings, and is saved in the browser. A browser set to Chinese starts in Chinese, and `?lang=zh` or `?lang=en` in the address chooses for that visit.
+
+The game itself writes English. `lang.js` watches the page and swaps in Chinese, so **after changing any English text, change its key in `lang.js` too**, or that text stays English. `STORY` holds the chapters, discoveries and quiz in the same order as `game.js`, `WORDS` the short texts and `FORMS` the texts with numbers or names. To compare what an element shows, use `textOf()` in `game.js`, not `textContent`.
+
 ## Stars, difficulty and improvements
 
 - **Stars:** each of the 12 chapters has three goals: finish in time (`PAR`), stay unhurt or keep energy up (`SAFE`, `REST`), and make every discovery. The **Chapters** screen shows them and starts any chapter. Stars are saved in the browser as `ant-stars`.
