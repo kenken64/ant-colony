@@ -205,17 +205,18 @@ let blocked = 0;
 let owner;                                                  // set while planting something that may have to be cleared away again
 const block = (x, z, r, o = owner) => { blocked++; for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) { const k = cell(x + i * 8, z + j * 8); if (!blockers.has(k)) blockers.set(k, []); blockers.get(k).push({ x, z, r, o }); } };
 const crowd = (x, z, r) => (blockers.get(cell(x, z)) || []).some(b => hypot(b.x - x, b.z - z) < r + b.r + 1.9);
-const field = (x0, z0, w, d, n, m, fy, col, mat, parent) => {
+const field = (x0, z0, w, d, n, m, fy, col, mat, parent, later) => {
   const g = new T.PlaneGeometry(w, d, n, m); g.rotateX(-PI / 2); g.translate(x0 + w / 2, 0, z0 + d / 2);
   g.setAttribute('color', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
   const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, p.getX(i) / 13, p.getZ(i) / 13);
   const o = mesh(g, mat, parent, false);
-  o.shape = () => {
+  o.steps = function* () {
     const k = g.attributes.color;
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i), y = fy(x, z), c = col(x, y, z); p.setY(i, y); k.setXYZ(i, c.r, c.g, c.b); }
-    p.needsUpdate = k.needsUpdate = true; g.computeVertexNormals();
+    for (let i = 0; i < p.count; i++) { if (i % 400 === 399) yield; const x = p.getX(i), z = p.getZ(i), y = fy(x, z), c = col(x, y, z); p.setY(i, y); k.setXYZ(i, c.r, c.g, c.b); }
+    p.needsUpdate = k.needsUpdate = true; g.computeVertexNormals(); o.at = dug;
   };
-  o.shape(); return o;
+  o.shape = () => { for (const _ of o.steps()); };
+  if (!later) o.shape(); return o;
 };
 const tmpC = new T.Color();
 const soilA = C('#7b6147'), soilB = C('#473526'), moss = C('#59602f'), moundC = C('#a98a63');
@@ -331,10 +332,12 @@ const aphids = []; for (let i = 0; i < 22; i++) { const a = R() * 7, on = i < 12
 
 /* sky */
 const sky = new T.Mesh(new T.SphereGeometry(400, 24, 16), new T.ShaderMaterial({
-  side: T.BackSide, depthWrite: false, uniforms: { a: { value: new T.Color() }, b: { value: new T.Color() }, s: { value: new T.Color() }, d: { value: V(0, 1, 0) }, m: { value: tex.sky_c }, uT },
+  side: T.BackSide, depthWrite: false, uniforms: { a: { value: new T.Color() }, b: { value: new T.Color() }, s: { value: new T.Color() }, d: { value: V(0, 1, 0) }, n: { value: 0 }, m: { value: tex.sky_c }, uT },
   vertexShader: 'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-  fragmentShader: `uniform vec3 a,b,s,d;uniform sampler2D m;uniform float uT;varying vec3 p;void main(){vec3 n=normalize(p);float k=max(dot(n,d),0.);vec3 c=mix(b,a,smoothstep(-.02,.65,n.y))+s*(pow(k,220.)*3.+pow(k,7.)*.4);
-  float q=pow(texture2D(m,vec2(atan(n.z,n.x)/6.28318+.5+uT*.0004,asin(clamp(n.y,-1.,1.))/3.14159+.5)).r,2.2);c=mix(c,(b*.45+s*.5+.05)*(.5+.75*q),smoothstep(.16,.6,q)*smoothstep(.01,.16,n.y)*.8);gl_FragColor=vec4(c*1.4,1.);
+  fragmentShader: `uniform vec3 a,b,s,d;uniform sampler2D m;uniform float uT,n;varying vec3 p;
+  float star(vec3 v){vec3 q=v*70.,i=floor(q),f=fract(q)-.5;float h=fract(sin(dot(i,vec3(12.99,78.23,37.72)))*43758.5);vec2 o=vec2(fract(h*91.7),fract(h*57.3))-.5;return step(.93,h)*smoothstep(.16,.03,length(f-vec3(o*.6,0.)))*(.4+.6*fract(h*331.));}
+  void main(){vec3 v=normalize(p);float k=max(dot(v,d),0.);vec3 c=mix(b,a,smoothstep(-.02,.65,v.y))+s*(pow(k,220.)*3.*(1.-n)+pow(k,7.)*.4*(1.-.8*n));if(n>.01)c+=n*(vec3(.8,.87,1.)*star(v)*smoothstep(.02,.3,v.y)*.9+s*(smoothstep(.9986,.999,k)*2.2+pow(k,300.)*.35));
+  float q=pow(texture2D(m,vec2(atan(v.z,v.x)/6.28318+.5+uT*.0004,asin(clamp(v.y,-1.,1.))/3.14159+.5)).r,2.2);c=mix(c,(b*.45+(s*.5+.05)*(1.-.93*n))*(.5+.75*q),smoothstep(.16,.6,q)*smoothstep(.01,.16,v.y)*(.8-.35*n));gl_FragColor=vec4(c*1.4,1.);
   #include <tonemapping_fragment>
   #include <encodings_fragment>
   }` }));
@@ -394,7 +397,7 @@ const put = (im, m, col) => { if (im.count >= im.cap) return; im.setMatrixAt(im.
 const m1 = new T.Matrix4(), m2 = new T.Matrix4(), q1 = new T.Quaternion(), e1 = new T.Euler(0, 0, 0, 'YXZ'), v1 = V(), v2 = V(), v3 = V(), vS = V();
 const thing = (im, x, y, z, sx, sy, sz, ry, col, rx = 0) => put(im, m1.compose(v1.set(x, y, z), q1.setFromEuler(e1.set(rx, ry, 0)), vS.set(sx, sy, sz)), col);
 const yAt = (zone, x, z) => zone === 'top' ? topY(x, z) : nestY(x, z);
-const COL = { food: C('#e0a050'), egg: C('#ece2cc'), soil: C('#7d5c3e'), dew: C('#ffd75a'), coc: C('#b89a6c'), larva: C('#e6d6b8'), hungry: C('#ffc9a4'), aphid: C('#8fae52'), pale: C('#f0b878'), dark: C('#3a170b'), steel: C('#8b95a1'), fang: C('#77706a'), old: C('#6a5548'), white: C('#ffffff'), water: C('#b9d2da'), wet: C('#5e4531') };
+const COL = { food: C('#e0a050'), egg: C('#ece2cc'), soil: C('#7d5c3e'), dew: C('#ffd75a'), coc: C('#b89a6c'), larva: C('#e6d6b8'), hungry: C('#ffc9a4'), aphid: C('#8fae52'), pale: C('#f0b878'), dark: C('#3a170b'), steel: C('#8b95a1'), fang: C('#77706a'), old: C('#6a5548'), white: C('#ffffff'), autumn: C('#e8b04a'), moon: C('#5b6c96'), water: C('#b9d2da'), wet: C('#5e4531') };
 const SUIT = [[1, .66, .84, .31, .37, .33, .25], [1, .66, .28, .27, .33, .34, 0], [1, .7, -.66, .47, .42, .36, .28], [2, .7, -1.0, .54, .45, .36, 0], [2, .68, -1.34, .45, .4, .36, -.32]]; // armour level, height, along the body, width, thickness, length, tilt
 const drawAnt = (a, t) => {
   const s = a.size, Y = f => yAt(a.zone, a.x + f[0], a.z + f[1]), y = Y([0, 0]) + (a.lift || 0);
@@ -599,7 +602,7 @@ const CH = [
   { n: 'Forager', life: 'Forage', day: 'Month 3', t: 'Now you are allowed out', b: 'Foraging is dangerous, so the older ants do it. When you find food you dab scent on the ground all the way home. Nestmates follow it, find the food and add their own scent. When the food runs out, the trail fades.', d: 'Bring food home to the pantry. Your trail will bring helpers. Store 12 pieces together.', need: 12 },
   { n: 'Herder', life: 'Herd', day: 'Month 5', t: 'Ants keep livestock', b: 'Aphids drink plant sap and leak out sugary honeydew. Garden ants stroke them with their antennae to get a drop, and in return they fight off anything that eats aphids. Ladybirds eat a lot of aphids.', d: 'Drive 2 ladybirds away from the plant, then carry 2 drops of honeydew to the pantry.', need: 4 },
   { n: 'Defender', life: 'Defend', day: 'Month 7', t: 'Something is at the door', b: 'One ant cannot beat a hunting spider. A colony can. A frightened ant releases an alarm scent, and every nestmate who smells it runs towards the danger, not away from it.', d: 'Go up, raise the alarm (Q) and bite the spider until it runs. Dodge when it rears up.', need: 20 },
-  { n: 'Escort', life: 'Flight', day: 'Month 10', t: 'The wedding flight', b: 'On one warm, still day after rain, the winged ants leave. The young queens mate in the air, once, then bite off their own wings and dig in alone. Most die within days. One that makes it can live for more than twenty years.', d: 'Collect 4 winged ants from the room you dug. Lead them up to the top of the flat stone.', need: 4 },
+  { n: 'Escort', life: 'Flight', day: 'Month 10', t: 'The wedding flight', b: 'On a warm, still summer day, the winged ants leave. The young queens mate in the air, once, then bite off their own wings and dig in alone. Most die within days. One that makes it can live for more than twenty years.', d: 'Collect 4 winged ants from the room you dug. Lead them up to the top of the flat stone.', need: 4 },
   { n: 'Elder', life: 'Old age', day: 'About a year', t: 'Your last trip out', b: 'You are slower now, and your shell is worn. The oldest ants take the longest and riskiest trips, because the colony loses least if they do not come back. There is one more larva to feed.', d: 'Find one last piece of food and take it all the way to a larva.', need: 2 },
   { n: 'Flood guard', life: 'Flood', day: 'A summer storm', t: 'You hatch again, into rain', b: 'A new ant, the same colony. To you a raindrop is as big as your whole head and hits like a thrown sack. Ants build up the rim of the door with soil, carry the babies to a drier room, and some even drink the flood and spit it out outside.', d: 'Build the wall with 3 soil crumbs, carry 3 larvae to the pantry, then drink the flood and spit it outside twice. Keep off the pale rings: a drop is about to land there.', need: 8 },
   { n: 'Swarm leader', life: 'Lizard', day: 'Late summer', t: 'A mountain with a tongue', b: 'A lizard has settled by the nest and is licking up your sisters. It weighs as much as thousands of ants, and its scales are too thick to bite. But ants have three tricks: numbers, acid, and knowing where it hurts.', d: 'Rally the pantry, the nursery and the queen’s guard. Lead them up and pin all 4 feet, spray acid at its face twice, then go for the tail. When a ring closes around you, move: that is where the tongue will land.', need: 10 },
@@ -626,46 +629,86 @@ const FINDS = {
   lady: [4, 'Bite a ladybird', 'Bleeding knees', 'A ladybird in trouble can ooze bitter yellow blood from its knees. Its bright colours warn other animals that it tastes bad.'],
   alarm: [5, 'Raise the alarm', 'A smell that shouts', 'Alarm scent spreads fast and fades within minutes. That way the nest does not stay in a panic long after the danger has gone.'],
   acid: [5, 'Bite the spider', 'Ant acid', 'Garden ants have no sting. They bite, then squirt formic acid at the bite. The acid is named after formica, the Latin word for ant.'],
-  wings: [6, 'Call a winged ant', 'Flying ant day', 'Many nests often send out their winged ants on the same day, so that queens can meet males from other nests. Birds come for the feast.'],
-  end: [7, 'Finish your first life', 'Keeping the nest clean', 'Ants carry their dead out of the living rooms, which helps to stop disease. They can tell by smell: a dead ant starts to smell different after a day or two.'],
+  wings: [6, 'Call a winged ant', 'Flying ant day', 'On warm, calm summer days many nests send out their winged ants together, so that queens can meet males from other nests. It happens on more than one day each year, and birds come for the feast.'],
+  end: [7, 'Finish your first life', 'Keeping the nest clean', 'Ants carry their dead out of the living rooms, which helps to stop disease. They can tell by smell, because the scent on an ant’s body changes after she dies.'],
   raft: [8, 'Pick up a larva in the flood', 'The living raft', 'When a flood reaches their nest, fire ants hold on to each other and float away as a raft made of ants. The queen and the young ride along.'],
   bail: [8, 'Carry flood water outside', 'Drinking a flood', 'Some ants that live inside bamboo really do this. When rain leaks in, they drink the water and get rid of it outside.'],
   spray: [9, 'Spray the lizard', 'An ant bath', 'Wood ants spray acid when something disturbs their nest. Some birds sit among ants and let themselves be sprayed. Scientists are still not sure why.'],
   tail: [9, 'Bite the lizard’s tail', 'Lost on purpose', 'Many lizards can drop their tail when they are caught. It goes on wriggling while the lizard gets away. In many kinds a new tail grows later, though not quite like the first.'],
-  tool: [10, 'Drop soil on the slime', 'Ants with tools', 'Some ants drop bits of soil or leaf into runny food, let them soak it up and carry them home. Scientists count this as using a tool.'],
+  tool: [10, 'Drop soil on the slime', 'Ants with tools', 'Some ants drop bits of soil or leaf into runny food, let them soak it up and carry them home. Many scientists call this using a tool.'],
   slug: [10, 'Bite the slug', 'The ghost slug', 'There is a real white slug like this one. The ghost slug was named in Wales in 2008. It has almost no use for eyes, lives in the soil and hunts earthworms at night.'],
   cold: [11, 'Carry a frozen sister into the warm', 'Below the frost', 'Snow and soil work like a blanket. Deep in the nest it can stay above freezing while the garden is white. Some ants also make a natural antifreeze in their bodies.'],
   many: [12, 'Grow the colony to 60 ants', 'How many ants are there?', 'In 2022 scientists estimated that about 20 quadrillion ants are alive on Earth. That is 20 followed by 15 zeros, or about 2.5 million ants for every person.'],
   battle: [13, 'Send your ants to attack a nest', 'Shoving matches', 'Neighbouring nests of pavement ants meet in huge crowds at their border and push and wrestle for hours. Often only a few of them die.']
 };
-const REAL = ['Ants do not see scent as pink dots. They smell it with their antennae.', 'You choose what to do next. A real ant reacts to smells, touch and what is around her.', 'Ants may well meet lizards, but this battle, with its three-step plan, is made up.', 'Nobody has seen garden ants hunt a ghost slug. That fight is made up too.', 'Real colonies fight over food and space, but without teams, levels or steel armour.', 'One worker does not always do every job in this order, and many live for less than a year.'];
+const REAL = ['Ants do not see scent as pink dots. They smell it with their antennae.', 'You choose what to do next. A real ant reacts to smells, touch and what is around her.', 'Ants may well meet lizards, but this battle, with its three-step plan, is made up.', 'Nobody has seen garden ants hunt a ghost slug. That fight is made up too.', 'Real colonies fight over food and space, but without teams, levels or steel armour.', 'One worker does not always do every job in this order. Some die young, and some live for a year or two.', 'The pictures in this journal were painted by a computer. They are not photos.'];
 const DEED = { 'Touch antennae': 'crop', 'Greet the queen': 'queen', 'Settle the egg in': 'egg', 'Feed the larva': 'larva', 'Bite out a pellet': 'dig', 'Drop the soil': 'soil', 'Store it': 'trail', 'Stroke an aphid': 'dew', 'Bite the ladybird': 'lady', 'Bite the spider': 'acid', 'Call the winged ant': 'wings', 'Pick up the larva': 'raft', 'Spit it out': 'bail', 'Spray acid at its face': 'spray', 'Bite the tail': 'tail', 'Drop soil on the slime': 'tool', 'Bite the slug': 'slug', 'Lay her in the warm': 'cold' };
-const jr = { pages: new Set(), finds: new Set(), fresh: new Set(), all: false, open: -1, back: null, t: 0 };
+const ALT = { crop: 'Two ants passing a drop of food from mouth to mouth', queen: 'A large queen ant with a pile of eggs and three small workers', smell: 'Two ants touching antennae', egg: 'An ant carrying eggs through a tunnel', larva: 'An ant feeding a white larva', dig: 'An ant biting out a pellet of soil in a tunnel', soil: 'An ant dropping a crumb of soil on the mound round the nest door', strong: 'An ant lifting a sunflower seed bigger than she is', trail: 'A line of ants walking from a strawberry to the nest', dew: 'An ant touching a green aphid that holds a clear drop', lady: 'An ant facing a ladybird with yellow drops at its legs', alarm: 'An excited ant at the nest door as others run out', acid: 'An ant curling her rear forward to spray acid', wings: 'A winged queen ant on a grass blade, ready to fly', end: 'An ant carrying a dead nestmate away', raft: 'Fire ants holding on to each other to make a raft on water', bail: 'Ants in a bamboo stem, one drinking water and one letting a drop go outside', spray: 'A jay sitting on an ant mound with its wings spread', tail: 'A lizard running away from its dropped tail', tool: 'Ants dropping crumbs of soil into honey', slug: 'A white slug beside an earthworm at night', cold: 'Ants huddled round their queen deep below the snow', many: 'Tiny ants walking all over the Earth', battle: 'Two groups of ants wrestling on paving stones' };
+// one question for each discovery: the right answer comes first, and they are shuffled when shown
+const QUIZ = {
+  crop: ['What is an ant’s second stomach for?', 'Sharing liquid food with nestmates', 'Storing soil', 'Making eggs'],
+  queen: ['How long did one garden ant queen live in captivity?', 'Almost 29 years', 'About 3 months', 'About 5 years'],
+  smell: ['How does an ant know she has met a sister?', 'By her smell', 'By her colour', 'By her voice'],
+  egg: ['Why do nurses keep moving the eggs?', 'To find a room that is warm and damp enough', 'To hide them from the queen', 'To count them'],
+  larva: ['When does an ant do all her growing?', 'While she is a larva', 'After she leaves the nest', 'Every winter'],
+  dig: ['How do ants know what to build?', 'Each ant reacts to what is around her', 'The queen gives orders', 'One ant draws the plan'],
+  soil: ['How does digging by ants help plants?', 'It lets air and water into the soil', 'It keeps the soil dry', 'It scares away bees'],
+  strong: ['How much can many ants carry?', '10 times their own weight or more', 'Half their own weight', 'Exactly their own weight'],
+  trail: ['What makes a garden ant leave a stronger trail?', 'Better food', 'Colder weather', 'An order from the queen'],
+  dew: ['What is honeydew?', 'Spare sugar from the sap that aphids drink', 'Honey stolen from bees', 'Morning rain on a leaf'],
+  lady: ['What do a ladybird’s bright colours tell other animals?', 'That it tastes bad', 'That it is lost', 'That it is asleep'],
+  alarm: ['Why is it useful that alarm scent fades quickly?', 'The nest calms down once the danger has gone', 'Ants dislike strong smells', 'It saves water'],
+  acid: ['How do garden ants defend themselves?', 'They bite, then squirt acid', 'They sting', 'They change colour'],
+  wings: ['Why do many nests send out winged ants together?', 'So queens can meet males from other nests', 'To look for a warmer country', 'To frighten birds'],
+  end: ['How do ants know that a nestmate has died?', 'Her scent changes', 'She turns white', 'She stops answering to her name'],
+  raft: ['What do fire ants do when a flood reaches the nest?', 'They hold on to each other and float', 'They dig deeper', 'They fly away'],
+  bail: ['How do some bamboo ants get rid of rain water?', 'They drink it and get rid of it outside', 'They soak it up with leaves', 'They wait for the sun'],
+  spray: ['Why do some birds let ants spray them with acid?', 'Scientists are still not sure', 'To stay awake', 'To change colour'],
+  tail: ['What does a lizard’s dropped tail do?', 'It goes on wriggling while the lizard gets away', 'It turns into a new lizard', 'It sinks into the ground'],
+  tool: ['How do some ants carry runny food?', 'They soak it up with bits of soil or leaf', 'They freeze it', 'They roll it into a ball'],
+  slug: ['What does the ghost slug hunt?', 'Earthworms', 'Birds', 'Lettuce'],
+  cold: ['Why can a nest stay above freezing under snow?', 'Snow and soil work like a blanket', 'Ants light small fires', 'The queen warms it by dancing'],
+  many: ['About how many ants are there for every person on Earth?', '2.5 million', '250', 'One'],
+  battle: ['What usually happens when nests of pavement ants meet in a crowd?', 'They push and wrestle, and often few die', 'They share their queens', 'They swap nests'] };
+const jr = { quiz: null, best: 0, pages: new Set(), finds: new Set(), fresh: new Set(), all: false, open: -1, back: null, t: 0 };
 { const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }, list = (v, ok) => Array.isArray(v) ? v.filter(ok) : [], o = get('ant-journal'), old = get('ant-life');
-  if (o) { list(o.pages, n => CH[n]).forEach(n => jr.pages.add(n)); list(o.finds, k => FINDS[k]).forEach(k => jr.finds.add(k)); list(o.fresh, k => jr.finds.has(k)).forEach(k => jr.fresh.add(k)); }
+  if (o) { jr.best = clamp(o.best | 0, 0, 100); list(o.pages, n => CH[n]).forEach(n => jr.pages.add(n)); list(o.finds, k => FINDS[k]).forEach(k => jr.finds.add(k)); list(o.fresh, k => jr.finds.has(k)).forEach(k => jr.fresh.add(k)); }
   else if (old && CH[old.ch]) for (let i = 0; i <= (old.ch === 8 && !old.v ? FREE : old.ch); i++) jr.pages.add(i); } // a colony from before there was a journal: those pages have been read
-const keepJr = () => { try { localStorage.setItem('ant-journal', JSON.stringify({ pages: [...jr.pages], finds: [...jr.finds], fresh: [...jr.fresh] })); } catch (e) { } };
+const keepJr = () => { try { localStorage.setItem('ant-journal', JSON.stringify({ pages: [...jr.pages], finds: [...jr.finds], fresh: [...jr.fresh], best: jr.best })); } catch (e) { } };
 const jrName = () => jr.fresh.size ? `Journal (${jr.fresh.size} new)` : 'Journal';
 const turnPage = n => { if (!jr.pages.has(n)) { jr.pages.add(n); keepJr(); } };
-const learn = k => { if (!k || jr.finds.has(k)) return; jr.finds.add(k); jr.fresh.add(k); keepJr(); $('jnewt').textContent = FINDS[k][2]; $('jnew').hidden = false; clearTimeout(jr.t); jr.t = setTimeout(() => $('jnew').hidden = true, 7000); $('gojr').textContent = jrName(); };
+const learn = k => { if (!k || jr.finds.has(k)) return; jr.finds.add(k); jr.fresh.add(k); keepJr(); if (won[FINDS[k][0]] && allFound(FINDS[k][0])) say('All discoveries in this chapter made. That is a star!', 5); $('jnewt').textContent = FINDS[k][2]; $('jnew').hidden = false; clearTimeout(jr.t); jr.t = setTimeout(() => $('jnew').hidden = true, 7000); $('gojr').textContent = jrName(); };
+const picture = (box, k) => { const u = (window.ANT_PICS || {})[k]; if (!u) return; const i = new Image(640, 480); i.loading = 'lazy'; i.alt = ALT[k]; i.onerror = () => i.remove(); i.src = u; box.append(i); };
+const mixUp = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const startQuiz = () => { jr.quiz = { list: mixUp([...jr.finds]).slice(0, 5).map(k => ({ k, opts: mixUp(QUIZ[k].slice(1)), pick: '' })), i: 0 }; drawJr(); $('jwrap').scrollTop = 0; const b = $('jpages').querySelector('button'); if (b) b.focus({ preventScroll: true }); };
+const drawQuiz = (box, el) => {
+  const z = jr.quiz, q = z.list[z.i], right = z.list.filter(q => q.pick === QUIZ[q.k][1]).length, btn = (t, c, f) => { const b = el('button', t, c); b.onclick = f; return b; };
+  if (!q) { // the score
+    const pc = Math.round(right / z.list.length * 100); if (pc > jr.best) { jr.best = pc; keepJr(); } $('jcount').textContent = 'The questions come from the discoveries you have made.';
+    box.append(el('h4', `${right} of ${z.list.length} right`, 'jscore'), el('p', right === z.list.length ? 'Perfect. You know your ants!' : 'Read the facts again in the journal, then have another go.')); const row = el('div', '', 'row'); row.append(btn('New quiz', '', startQuiz)); box.append(row); return;
+  }
+  $('jcount').textContent = `Question ${z.i + 1} of ${z.list.length}`; box.append(el('h4', QUIZ[q.k][0], 'jq')); const list = el('div', '', 'jopts'); box.append(list);
+  for (const t of q.opts) { const good = t === QUIZ[q.k][1], b = btn(t, !q.pick ? '' : good ? 'good' : t === q.pick ? 'bad' : 'dull', () => { q.pick = t; good ? sfx.good() : sfx.drop(); drawJr(); $('jnext').focus({ preventScroll: true }); $('jnext').scrollIntoView({ block: 'nearest' }); }); b.disabled = !!q.pick; if (q.pick && good) b.append(el('small', 'Right answer')); else if (t === q.pick) b.append(el('small', 'Your answer')); list.append(b); }
+  if (q.pick) { const d = el('div', '', 'jfind'), ok = q.pick === QUIZ[q.k][1]; d.setAttribute('role', 'status'); picture(d, q.k); d.append(el('h4', ok ? 'That is right' : 'Not quite'), el('p', FINDS[q.k][3])); const row = el('div', '', 'row'), n = btn(z.i + 1 < z.list.length ? 'Next question' : 'See my score', '', () => { z.i++; drawJr(); $('jwrap').scrollTop = 0; const b = box.querySelector('button'); if (b) b.focus({ preventScroll: true }); }); n.id = 'jnext'; row.append(n); box.append(d, row); }
+};
 const drawJr = () => {
-  const el = (t, text, c) => { const e = document.createElement(t); if (text) e.textContent = text; if (c) e.className = c; return e; }, F = Object.entries(FINDS), got = jr.pages.size + jr.finds.size, box = $('jpages'); box.replaceChildren();
-  $('jcount').textContent = `${got} of ${CH.length + F.length} collected. Play each stage to open its page, and try things out to make discoveries.`; $('jall').textContent = jr.all ? 'Show only what I found' : 'Show every page';
+  const el = (t, text, c) => { const e = document.createElement(t); if (text) e.textContent = text; if (c) e.className = c; return e; }, F = Object.entries(FINDS), got = jr.pages.size + jr.finds.size, box = $('jpages'); box.replaceChildren(); $('jh').textContent = jr.quiz ? 'Quiz' : 'Field journal'; $('jall').hidden = !!jr.quiz; $('jquiz').hidden = !!jr.quiz || jr.finds.size < 3; $('jback').textContent = jr.quiz ? 'Back to the journal' : 'Back'; $('jquiz').textContent = jr.best ? `Quiz (best ${jr.best}%)` : 'Quiz'; if (jr.quiz) return drawQuiz(box, el);
+  $('jcount').textContent = `${got} of ${CH.length + F.length} collected. Play each stage to open its page, and try things out to make discoveries.${jr.finds.size < 3 ? ' Three discoveries open the quiz.' : ''}`; $('jall').textContent = jr.all ? 'Show only what I found' : 'Show every page';
   const page = (i, title, sub, open, fill) => { const h = el('h3'), b = el('button', '', 'jhead'), d = el('div', '', 'jbody'); b.append(el('span', title), el('small', sub)); b.id = 'jh' + i; d.id = 'jb' + i; b.setAttribute('aria-expanded', open); b.setAttribute('aria-controls', d.id); d.hidden = !open; b.onclick = () => { jr.open = jr.open === i ? -1 : i; drawJr(); $('jh' + i).focus({ preventScroll: true }); $('jh' + i).scrollIntoView({ block: 'nearest' }); }; h.append(b); box.append(h, d); if (open) fill(d); };
   CH.forEach((c, i) => {
     const mine = F.filter(f => f[1][0] === i), on = jr.all || jr.pages.has(i), n = mine.filter(f => jr.finds.has(f[0])).length, fresh = mine.some(f => jr.fresh.has(f[0]));
     page(i, on ? c.n : '?', (on ? c.day : 'Not reached yet') + `, ${n} of ${mine.length}` + (fresh ? ', new' : ''), jr.open === i, d => {
       if (on) d.append(el('h4', c.t), el('p', c.b)); else d.append(el('p', 'This page opens when you reach this stage of life.'));
-      for (const [k, f] of mine) { const has = jr.all || jr.finds.has(k), q = el('div', '', has ? 'jfind' : 'jfind not'); q.append(el('h4', (has ? f[2] : 'Not discovered yet') + (jr.fresh.has(k) ? ' (new)' : '')), el('p', has ? f[3] : on ? f[1] + '.' : 'Reach this stage first.')); d.append(q); }
+      for (const [k, f] of mine) { const has = jr.all || jr.finds.has(k), q = el('div', '', has ? 'jfind' : 'jfind not'); if (has) picture(q, k); q.append(el('h4', (has ? f[2] : 'Not discovered yet') + (jr.fresh.has(k) ? ' (new)' : '')), el('p', has ? f[3] : on ? f[1] + '.' : 'Reach this stage first.')); d.append(q); }
     });
   });
   page(99, 'Real or made up?', 'What the game changed', jr.open === 99, d => { const u = el('ul'); REAL.forEach(t => u.append(el('li', t))); d.append(u); });
   if (jr.fresh.size && jr.open >= 0) { for (const f of F) if (f[1][0] === jr.open) jr.fresh.delete(f[0]); keepJr(); } $('gojr').textContent = jrName();
 };
-const openJr = () => { jr.back = document.activeElement; const k = [...jr.fresh].pop(); jr.all = false; jr.open = k ? FINDS[k][0] : mode === 'title' ? -1 : ch; drawJr(); $('jnew').hidden = true; $('jwrap').hidden = false; $('jwrap').scrollTop = 0; const h = jr.open >= 0 && $('jh' + jr.open); (h || $('jback')).focus({ preventScroll: true }); if (h) h.scrollIntoView({ block: 'center' }); };
-const shutJr = () => { $('jwrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : jr.back; if (b && b.isConnected) b.focus({ preventScroll: true }); };
-$('jback').onclick = shutJr; $('gojr').onclick = openJr; $('gojr').textContent = jrName(); $('jall').onclick = () => { jr.all = !jr.all; drawJr(); }; $('jnew').onclick = () => { pause(); openJr(); };
-addEventListener('keydown', e => { if ($('jwrap').hidden) return; if (e.code === 'Escape') { shutJr(); e.stopPropagation(); } if (e.code === 'Tab') { const f = [...$('jcard').querySelectorAll('button')], a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
+const openJr = () => { jr.quiz = null; jr.back = document.activeElement; const k = [...jr.fresh].pop(); jr.all = false; jr.open = k ? FINDS[k][0] : mode === 'title' ? -1 : ch; drawJr(); $('jnew').hidden = true; $('jwrap').hidden = false; $('jwrap').scrollTop = 0; const h = jr.open >= 0 && $('jh' + jr.open); (h || $('jback')).focus({ preventScroll: true }); if (h) h.scrollIntoView({ block: 'center' }); };
+const shutJr = () => { if (jr.quiz) { jr.quiz = null; drawJr(); $('jwrap').scrollTop = 0; $('jquiz').focus({ preventScroll: true }); return; } $('jwrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : jr.back; if (b && b.isConnected) b.focus({ preventScroll: true }); };
+$('jback').onclick = shutJr; $('jquiz').onclick = startQuiz; $('gojr').onclick = openJr; $('gojr').textContent = jrName(); $('jall').onclick = () => { jr.all = !jr.all; drawJr(); }; $('jnew').onclick = () => { pause(); openJr(); };
+addEventListener('keydown', e => { if ($('jwrap').hidden) return; if (e.code === 'Escape') { shutJr(); e.stopPropagation(); } if (e.code === 'Tab') { const f = [...$('jcard').querySelectorAll('button:not(:disabled)')].filter(b => b.offsetParent), a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
 
 const larvae = Array.from({ length: 9 }, (_, i) => ({ x: 22 + cos(i * .75 + 3.2) * 5.6, z: 23 + sin(i * .75 + 3.2) * 5.6, h: i * 2, s: .8 + R() * .3, hungry: i % 2 === 0, t: 30 + i * 9 }));
 larvae.forEach(l => { l.hx = l.x; l.hz = l.z; });
@@ -678,6 +721,34 @@ const workers = [], alates = [];
 const inRoom = (k, f = .6) => { const r = ROOM[k], a = Math.random() * 7, d = Math.sqrt(Math.random()) * r[2] * f; return { x: r[0] + cos(a) * d, z: r[1] + sin(a) * d, zone: 'nest' }; };
 const addWorker = zone => { if (workers.length >= 46) return; const p = zone === 'top' ? { x: rr(-16, 16), z: rr(-16, 16) } : inRoom(['pantry', 'nursery', 'queen', 'cocoon'][workers.length % 4]); workers.push(mk('worker', zone || 'nest', p.x, p.z, rr(.92, 1.05))); };
 for (let i = 0; i < 24; i++) addWorker(i % 3 === 0 ? 'top' : 'nest');
+
+/* ---------- difficulty, goals and upgrades ---------- */
+const LEVELS = ['Easy', 'Normal', 'Hard'], TUNE = { // easy, normal, hard
+  hit: [.5, 1, 1.4], tough: [.7, 1, 1.35], warn: [1.4, 1, .8], tire: [.6, 1, 1.25], par: [1.6, 1, .85], wild: [.8, 1, 1.2], grow: [.7, 1, 1.3] }; // damage taken, enemy strength, warning before an attack, how fast you tire, time for the first star, wild ants in a war
+const diff = k => TUNE[k][set.hard];
+// two levels each: name, what it does in the life story, what it does for the whole nest in a war
+const UPS = {
+  bite: ['Stronger jaws', 'Your bites do a quarter more damage.', 'Your ants bite harder.'], legs: ['Quicker legs', 'You walk and run faster.', 'Your ants walk faster.'],
+  shell: ['Thicker shell', 'Attacks take less of your energy.', 'Your ants take less damage.'], carry: ['Stronger back', 'Each load of food you store counts for one more.', 'The food you bring home counts for more.'],
+  dig: ['Better digger', 'You move faster while you carry soil.', 'Each pellet clears more room.'], crop: ['Bigger stomach', 'You get tired more slowly.', 'Eggs and larvae grow faster.'] };
+const NOKIT = { bite: 0, legs: 0, shell: 0, carry: 0, dig: 0, crop: 0 }, kit = { ...NOKIT }, tidyKit = o => Object.fromEntries(Object.keys(UPS).map(k => [k, clamp(Math.floor(+(o || {})[k]) || 0, 0, 2)]));
+let paid = [], owed = 0, far = 0;                            // stages that have given this colony an improvement, choices still to make, the furthest stage reached
+const kitFrom = s => { Object.assign(kit, tidyKit(s && s.kit)); paid = s && Array.isArray(s.paid) ? s.paid.filter(n => n >= 0 && n < FREE) : []; owed = s ? clamp(Math.floor(+s.owed) || 0, 0, FREE) : 0; far = s ? clamp(Math.floor(+s.far) || s.ch || 0, 0, FREE) : 0; };
+const jawsNow = () => 1 + .25 * kit.bite;
+// this try at a stage: seconds played, hits taken, lowest energy, lives lost, whether all of it was seen, easiest difficulty used
+const newRun = () => ({ t: 0, hurt: 0, low: 100, lost: 0, whole: true, hard: set.hard }); let run = { t: 0, hurt: 0, low: 100, lost: 0, whole: true, hard: 1 };
+const PAR = [45, 120, 120, 120, 90, 75, 75, 60, 120, 120, 130, 200], REST = n => n === 11 ? 30 : 50, SAFE = new Set([3, 5, 8, 9, 10]); // seconds for the first star on Normal (about two and a half times a perfect run); the energy to stay above; stages where the second star means not being hit
+const won = {}; try { const o = JSON.parse(localStorage.getItem('ant-stars')) || {}; for (let i = 0; i < FREE; i++) if (o[i]) won[i] = { quick: !!o[i].quick, safe: !!o[i].safe, hard: clamp(o[i].hard | 0, 0, 2), t: +o[i].t || 0 }; won.film = !!o.film; } catch (e) { }
+const keepWon = () => { try { localStorage.setItem('ant-stars', JSON.stringify(won)); } catch (e) { } };
+const allFound = n => Object.keys(FINDS).every(k => FINDS[k][0] !== n || jr.finds.has(k)), clockOf = t => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+const starsOf = n => won[n] ? [won[n].quick, won[n].safe, allFound(n)] : [false, false, false], countStars = n => starsOf(n).filter(Boolean).length, sumStars = () => Array.from({ length: FREE }, (_, n) => countStars(n)).reduce((a, b) => a + b);
+const goalsOf = (n, h = set.hard) => [`Finish within ${clockOf(PAR[n] * TUNE.par[h])}`, SAFE.has(n) ? 'Do not get hurt' : `Never drop below ${REST(n)} energy`, 'Make every discovery in this chapter'];
+const starRow = n => { const k = countStars(n); return `<span class="stars" role="img" aria-label="${k} of 3 stars">${'★'.repeat(k)}<i>${'★'.repeat(3 - k)}</i></span>`; };
+const finishRun = n => { // called once when a stage is done
+  const w = won[n] || (won[n] = { quick: false, safe: false, hard: 0, t: 0 }), ok = run.whole && !run.lost; run.now = [run.whole && run.t <= PAR[n] * TUNE.par[run.hard], ok && (SAFE.has(n) ? !run.hurt : run.low >= REST(n)), allFound(n)];
+  if (run.now[0]) w.quick = true; if (run.now[1]) w.safe = true; w.hard = max(w.hard, run.hard); if (run.whole) w.t = w.t ? min(w.t, run.t) : run.t; keepWon(); far = max(far, n + 1);
+  if (!paid.includes(n)) { paid.push(n); owed++; }
+};
 
 /* ---------- paths ---------- */
 const LINK = {}; for (const [a, b] of EDGE) { (LINK[a] = LINK[a] || []).push(b); (LINK[b] = LINK[b] || []).push(a); }
@@ -695,15 +766,18 @@ const jit = p => ({ ...p, x: p.x + rr(-1, 1), z: p.z + rr(-1, 1) });
 const homeward = a => a.zone === 'top' ? [{ x: 0, z: 0, zone: 'top' }, { x: 0, z: 1, zone: 'nest' }] : [];
 
 /* ---------- sound ---------- */
-const set = { vol: 1, mus: .7, look: 1, inv: false }; try { const o = JSON.parse(localStorage.getItem('ant-set')) || {}; if (o.vol >= 0 && o.vol <= 1) set.vol = o.vol; if (o.mus >= 0 && o.mus <= 1) set.mus = o.mus; if (o.look >= .25 && o.look <= 3) set.look = o.look; set.inv = o.inv === true; } catch (e) { }
+const set = { vol: 1, mus: .7, look: 1, inv: false, hard: 1 }; try { const o = JSON.parse(localStorage.getItem('ant-set')) || {}; if (o.vol >= 0 && o.vol <= 1) set.vol = o.vol; if (o.mus >= 0 && o.mus <= 1) set.mus = o.mus; if (o.look >= .25 && o.look <= 3) set.look = o.look; set.inv = o.inv === true; if (LEVELS[o.hard]) set.hard = o.hard | 0; } catch (e) { }
 let ac = null, vol0 = null, hum = null;
 const setVol = () => { if (vol0) vol0.gain.value = set.vol * set.vol; }; // squared, so the slider sounds even
+const hiss = [new Float32Array(144000), new Float32Array(96000)], hissing = (function* () { // three seconds of rumble and two of wind
+  let l = 0; for (let i = 0; i < 144000; i++) { l = l * .985 + (Math.random() * 2 - 1) * .015; hiss[0][i] = l * 6; if (i % 6000 === 5999) yield; }
+  for (let i = 0; i < 96000; i++) { hiss[1][i] = Math.random() * 2 - 1; if (i % 12000 === 11999) yield; }
+})();
 const sound = () => {
   if (ac) return; try {
     ac = new (window.AudioContext || window.webkitAudioContext)(); vol0 = ac.createGain(); setVol(); vol0.connect(ac.destination);
-    const b = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate), d = b.getChannelData(0); let l = 0; for (let i = 0; i < d.length; i++) { l = l * .985 + (Math.random() * 2 - 1) * .015; d[i] = l * 6; }
+    while (!hissing.next().done); const [b, b2] = hiss.map(d => { const b = ac.createBuffer(1, d.length, 48000); b.copyToChannel(d, 0); return b; });
     const s = ac.createBufferSource(); s.buffer = b; s.loop = true; const f = ac.createBiquadFilter(); f.type = 'lowpass'; hum = { f, g: ac.createGain() }; hum.g.gain.value = .05; s.connect(f).connect(hum.g).connect(vol0); s.start();
-    const b2 = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d2 = b2.getChannelData(0); for (let i = 0; i < d2.length; i++) d2[i] = Math.random() * 2 - 1;
     const s2 = ac.createBufferSource(), f2 = ac.createBiquadFilter(), g2 = ac.createGain(); s2.buffer = b2; s2.loop = true; f2.type = 'bandpass'; f2.Q.value = .4; g2.gain.value = 0; s2.connect(f2).connect(g2).connect(vol0); s2.start(); hum.wf = f2; hum.wg = g2;
     ['digging', 'pick', 'drop', 'bite', 'hurt', 'touch', 'alarm', 'nest', 'footsteps', 'birds'].forEach(getSnd);
   } catch (e) { ac = null; }
@@ -743,9 +817,10 @@ const mix = dt => {
 { const d = sfx.dig, w = sfx.splash; sfx.dig = () => { d(); burst('dig'); }; sfx.splash = (v, q) => { w(v); burst('wet', q); }; }
 
 /* ---------- interface ---------- */
-let toastT = 0;
+let toastT = 0, resting = false;                             // resting: the pause card is open
 const say = (s, t = 3.4) => { $('toast').textContent = s; $('toast').style.opacity = 1; toastT = t; };
 const card = (html, buttons) => {
+  resting = false; $('card').className = '';
   $('card').innerHTML = html + '<div class="row"></div>'; const row = $('card').querySelector('.row:last-child');
   buttons.forEach(([t, f], i) => { const b = document.createElement('button'); b.textContent = t; if (i) b.className = 'two'; b.onclick = () => { shut(); f && f(); resume(); }; row.append(b); if (!i) setTimeout(() => { if (padCard() === $('card')) b.focus({ preventScroll: true }); }, 30); });
   $('wrap').hidden = false; mode = 'card'; if (document.pointerLockElement) document.exitPointerLock(); keys.clear(); stick.x = stick.y = 0;
@@ -788,17 +863,17 @@ const hud = () => {
 };
 const pause = () => {
   if (mode !== 'play') return; if (war.on) return warPause();
-  card(`<h2 id="ch">Resting</h2><label>Jump to a stage of life <select id="jump">${CH.slice(0, FREE + 1).map((c, i) => `<option value="${i}"${i === ch ? ' selected' : ''}>${c.n}, ${c.day.toLowerCase()}</option>`).join('')}</select></label>`,
-    [['Keep going', () => { }], ['Controls', () => { pause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], [jrName(), () => { pause(); openJr(); }], ['Settings', () => { pause(); openSet(); }], ['Quit to title', quit]]);
+  card(`<h2 id="ch">Resting</h2>${ch < FREE ? `<p><b>${CH[ch].n}</b>, ${clockOf(run.t)} so far. Stars in this chapter:</p><ul>${goalsOf(ch, run.hard).map(t => `<li>${t}</li>`).join('')}</ul>` : ''}`,
+    [['Keep going', () => { }], ['Chapters', () => { pause(); openCh(); }], ['Controls', () => { pause(); openKeys(); }], [fps ? 'Third-person view' : 'First-person view', () => view(!fps)], [jrName(), () => { pause(); openJr(); }], ['Settings', () => { pause(); openSet(); }], ['Quit to title', quit]]);
   dispatchEvent(new Event('ant-menu')); // party.js adds its button here
-  $('jump').onchange = e => { const n = +e.target.value; shut(); begin(n); };
+  resting = true;
 };
 const save = () => { // the first stage is too short to keep, and must not wipe an older colony
-  if (ch === 0 || war.on) return; const s = snap(); if (mode === 'wait') { s.ch++; s.prog = 0; } kept = JSON.stringify(s); try { localStorage.setItem('ant-life', kept); } catch (e) { }
+  if (ch === 0 || war.on || film.back) return; const s = snap(); if (mode === 'wait' || past) { s.ch++; s.prog = 0; s.run = null; } kept = JSON.stringify(s); try { localStorage.setItem('ant-life', kept); } catch (e) { }
 };
-let kept = null; const autosave = () => { if (mode !== 'title') save(); };
+let kept = null, past = false; const colony = () => { for (const t of [() => localStorage.getItem('ant-life'), () => kept]) try { const o = JSON.parse(t()); if (o && CH[o.ch] && o.stats) return o; } catch (e) { } return null; }, autosave = () => { if (mode !== 'title') save(); };
 setInterval(autosave, 10000); addEventListener('pagehide', autosave); document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
-const snap = () => ({ v: 2, ch, prog, food, pop, eggs, brood, births, stats, on: mode !== 'title' && !war.on });
+const snap = () => ({ v: 2, ch, prog, food, pop, eggs, brood, births, stats, kit: { ...kit }, paid, owed, far: max(far, ch), run: { ...run }, on: mode !== 'title' && !war.on });
 
 /* ---------- chapters ---------- */
 const PAL = [ // sky top, horizon, sun colour, strength, height, angle
@@ -806,18 +881,26 @@ const PAL = [ // sky top, horizon, sun colour, strength, height, angle
   ['#5f94bb', '#e8d6a8', '#ffe2a6', 3.4, .7, 1.1], ['#5a7fae', '#ffc27e', '#ffc07a', 3, .42, 1.9], ['#78a8cb', '#ece8da', '#fff4d8', 3.3, .95, .2], ['#6b5b9c', '#ff9a56', '#ff9e58', 3, .3, 2.3], ['#566672', '#8c979c', '#cdd8de', 1.15, .95, .6], ['#7ba4c4', '#efdcae', '#ffe2ac', 3.3, .62, 1.7], ['#7ba0bd', '#ead9b4', '#ffe0b0', 3.1, .6, 1.6], ['#8fa3b6', '#cdd7e0', '#eef3ff', 1.7, .5, 1.2], ['#6a9fc8', '#e8e0c4', '#ffe9bd', 3.2, .7, .8], ['#6496c0', '#f0dcae', '#ffe6b4', 3.4, .85, .9]];
 /* light from the painted sky: the panorama tinted for the chapter, with the brightest parts and the sun pushed far above white */
 tex.sky_c.generateMipmaps = false; tex.sky_c.minFilter = T.LinearFilter;
-let envCh = -1, envOk = false, envRT = null;
+// the garden's day: when, sky top, horizon, light colour, strength, height, angle, how much night. Without colours it is the chapter's own daylight
+const DAY = [[0], [.34], [.42, '#6b6aa8', '#ff9f5c', '#ffa25e', 2.7, .26, 2.1, 0], [.468, '#3c3f74', '#c8735c', '#ff7a48', .1, .07, 2.4, .3], [.476, '#28305c', '#7a6076', '#9db8ff', .1, .4, -.9, .5], [.52, '#101b42', '#34497c', '#a9c0ff', 2.3, .8, -.7, 1], [.78, '#101b42', '#34497c', '#a9c0ff', 2.3, .85, -.2, 1], [.818, '#28305c', '#6d5c7c', '#9db8ff', .1, .5, 0, .5], [.826, '#434c84', '#d98f7c', '#ff9468', .1, .07, 1.2, .3], [.88, '#7d94c4', '#ffc9a0', '#ffd0a0', 2.5, .3, 1.1, 0], [.96], [1]].map(([u, a, b, s, ...n]) => ({ u, c: a ? [C(a), C(b), C(s)] : null, n }));
+const YEARLONG = 540, now = { a: C('#000'), b: C('#000'), s: C('#000'), n: [0, 0, 0, 0], u: -1 };
+const hour = () => mode === 'title' || film.on ? -1 : war.on ? war.q ? war.q > 1 ? 1 : 1 - war.clock / ROUND : 0 : ch === FREE ? run.t / YEARLONG % 1 : ch === 3 ? min(1, .835 + run.t / 1200) : ch === 5 ? min(.6, .4 + run.t / 1100) : -1; // forage from dawn, fight the spider as night falls; a colony and a war see the whole day
+const skyNow = () => { // where the light should be heading
+  const p = film.on && film.i >= 0 ? YEAR[film.i][2](PAL) : PAL[ch], u = now.u = hour(); let i = 0; while (u > 0 && i < DAY.length - 2 && DAY[i + 1].u < u) i++; const A = DAY[i], B = DAY[i + 1], k = u <= 0 ? 0 : clamp((u - A.u) / (B.u - A.u), 0, 1), own = [p[3], p[4], p[5], 0];
+  ['a', 'b', 's'].forEach((q, j) => { const o = C(p[j]); now[q].copy(u > 0 && A.c ? A.c[j] : o).lerp(u > 0 && B.c ? B.c[j] : o, k); }); const f = u > 0 && A.c ? A.n : own, t = u > 0 && B.c ? B.n : own; for (let j = 0; j < 4; j++) now.n[j] = lerp(f[j], t[j], k); return now;
+};
+let envCh = '', envOk = false, envRT = null, envGen = null;
 const skyLight = () => {
-  if (!envOk || envCh === ch) return; envCh = ch; const p = PAL[ch], a = C(p[0]), n = C(PAL[0][0]), e = p[4], g = p[5], sc = new T.Scene(), geo = new T.SphereGeometry(10, 48, 32);
-  const m = new T.ShaderMaterial({ side: T.BackSide, uniforms: { m: { value: tex.sky_c }, a: { value: V(clamp(a.r / n.r, .4, 2), clamp(a.g / n.g, .4, 2), clamp(a.b / n.b, .4, 2)) }, s: { value: C(p[2]) }, d: { value: V(cos(g) * cos(e), sin(e), sin(g) * cos(e)) }, i: { value: p[3] / 3.2 } },
+  const u = now.u, key = film.on ? 'film' + film.i : ch + '|' + (u <= .34 || u >= .96 ? 0 : u > .52 && u < .78 ? 'n' : Math.round(u * 80)); if (!envOk || envCh === key) return; envCh = key; const a = now.a, n = C(PAL[0][0]), [str, e, g, dark] = now.n, sc = new T.Scene(), geo = new T.SphereGeometry(10, 48, 32);
+  const m = new T.ShaderMaterial({ side: T.BackSide, uniforms: { m: { value: tex.sky_c }, a: { value: V(...['r', 'g', 'b'].map(q => clamp(a[q] / n[q], dark ? .22 : .4, 2))) }, lo: { value: 1 - .7 * dark }, s: { value: now.s.clone() }, d: { value: V(cos(g) * cos(e), sin(e), sin(g) * cos(e)) }, i: { value: str / 3.2 } },
     vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `uniform sampler2D m;uniform vec3 a,s,d;uniform float i;varying vec3 p;void main(){vec3 n=normalize(p),c=pow(texture2D(m,vec2(atan(n.z,n.x)/6.28318+.5,asin(clamp(n.y,-1.,1.))/3.14159+.5)).rgb,vec3(2.2));
-      float up=smoothstep(-.02,.05,n.y),k=max(dot(n,d),0.);c*=mix(vec3(.55),a*(1.+1.8*smoothstep(.45,.95,c.r)),up);c+=s*i*(pow(k,120.)*9.+pow(k,10.)*.8)*up;gl_FragColor=vec4(c,1.);
+    fragmentShader: `uniform sampler2D m;uniform vec3 a,s,d;uniform float i,lo;varying vec3 p;void main(){vec3 n=normalize(p),c=pow(texture2D(m,vec2(atan(n.z,n.x)/6.28318+.5,asin(clamp(n.y,-1.,1.))/3.14159+.5)).rgb,vec3(2.2));
+      float up=smoothstep(-.02,.05,n.y),k=max(dot(n,d),0.);c*=mix(vec3(.55*lo),a*(1.+1.8*smoothstep(.45,.95,c.r)),up);c+=s*i*(pow(k,120.)*9.+pow(k,10.)*.8)*up;gl_FragColor=vec4(c,1.);
       #include <encodings_fragment>
     }` });
-  sc.add(new T.Mesh(geo, m)); const gen = new T.PMREMGenerator(gl), rt = gen.fromScene(sc, .02); gen.dispose(); geo.dispose(); m.dispose(); if (envRT) envRT.dispose(); envRT = rt; envTop = rt.texture;
+  sc.add(new T.Mesh(geo, m)); envGen = envGen || new T.PMREMGenerator(gl); const rt = envGen.fromScene(sc, .02); geo.dispose(); m.dispose(); if (envRT) envRT.dispose(); envRT = rt; envTop = rt.texture;
 };
-const palNow = { a: C(PAL[0][0]), b: C(PAL[0][1]), s: C(PAL[0][2]), i: 3.2, e: .75, g: .8 };
+const palNow = { a: C(PAL[0][0]), b: C(PAL[0][1]), s: C(PAL[0][2]), i: 3.2, e: .75, g: .8, n: 0 };
 const teleport = (zone, x, z, h) => { P.zone = zone; P.x = x; P.z = z; P.h = camY = h; P.y = null; P.lock = true; camP = zone === 'top' ? .46 : 1.02; eyeP = -.06; trailLog.length = 0; near = null; camPos.set(0, -999, 0); };
 const trailLog = [];
 const hatch = () => teleport('nest', COCOON.x, COCOON.z, 2);
@@ -828,7 +911,7 @@ const lizardSet = () => { // like weather(): matches prog, so it also works when
 };
 const rally = k => { let n = 0; const r = ROOM[k]; for (const w of workers.filter(w => w.st !== 'squad').sort((a, b) => (a.zone === 'top') - (b.zone === 'top') || hypot(a.x - r[0], a.z - r[1]) - hypot(b.x - r[0], b.z - r[1]))) if (n < 6) { if (w.zone === 'top' || hypot(w.x - r[0], w.z - r[1]) > r[2] + 3) Object.assign(w, inRoom(k), { y: null }); Object.assign(w, { st: 'squad', path: null, then: null, carry: null, route: null, sq: workers.filter(q => q.st === 'squad').length, t: 0 }); n++; } };
 const hitFoot = (i, k) => {
-  const f = lz.feet[i]; if (!f || f.pin || lz.st === 'flee') return; f.hp -= k; if (f.hp > 0) return; f.pin = true; if (lz.mark === i) lz.mark = -1; if (ch !== LIZARD || prog >= 7) return;
+  const f = lz.feet[i]; if (!f || f.pin || lz.st === 'flee') return; f.hp -= k / diff('tough'); if (f.hp > 0) return; f.pin = true; if (lz.mark === i) lz.mark = -1; if (ch !== LIZARD || prog >= 7) return;
   sfx.good(); advance(); say(prog === 7 ? 'All four feet are pinned. Go for its face!' : 'Pinned! They will not let go. Next foot.', 4);
 };
 const slAt = (x, z) => ({ x: sl.x + x * cos(sl.h) + z * sin(sl.h), z: sl.z - x * sin(sl.h) + z * cos(sl.h) });
@@ -841,7 +924,7 @@ const summon = now => { // everyone who can come, comes
   let n = 0; for (const w of workers) { if (n >= 26) break; Object.assign(w, { path: null, then: null, carry: null, route: null, sq: n++, rush: true, daze: 0 }); const join = () => { w.st = 'swarm'; w.rush = false; };
     if (now) { Object.assign(w, inRoom('fresh', .8), { y: null }); join(); } else go(w, [...homeward(w), ...nestPath(w.zone === 'top' ? { x: 0, z: 0 } : w, 'fresh')], join); }
 };
-const hitSlug = k => { if (!sl.on || sl.st === 'dead' || prog < 5) return; sl.hp -= k; const p = min(12, 5 + floor((120 - sl.hp) / 120 * 7 + 1e-6)); if (p >= 12) { sl.st = 'dead'; food += 20; workers.forEach(w => { if (w.st === 'swarm') { w.st = 'idle'; w.t = rr(1, 6); w.lift = 0; } }); } while (prog < p && mode === 'play') advance(); };
+const hitSlug = k => { if (!sl.on || sl.st === 'dead' || prog < 5) return; sl.hp -= k / diff('tough'); const p = min(12, 5 + floor((120 - sl.hp) / 120 * 7 + 1e-6)); if (p >= 12) { sl.st = 'dead'; food += 20; workers.forEach(w => { if (w.st === 'swarm') { w.st = 'idle'; w.t = rr(1, 6); w.lift = 0; } }); } while (prog < p && mode === 'play') advance(); };
 const openSpot = (a, d) => { for (let i = 0; i < 60; i++) { const x = cos(a) * d, z = sin(a) * d; if (clear(x, z, 1) && !crowd(x, z, 1.5)) return { x, z }; a += .21; if (i % 8 === 7) d += 1.5; } return { x: cos(a) * d, z: sin(a) * d }; };
 const weather = () => { // lay the weather stages out to match prog, whether just begun or picked up again
   wx.drops.length = 0; wx.told = false; wx.grub = null; larvae.forEach((l, i) => { l.held = false; l.dry = ch === FLOOD && i < prog - 3; if (l.dry) dryOff(l, i); else { l.x = l.hx; l.z = l.hz; } });
@@ -852,8 +935,8 @@ const dryOff = (l, i) => { l.dry = true; l.held = false; l.x = -18 + (i % 3) * 2
 const warm = (w, i) => { w.kind = 'worker'; w.safe = true; w.zone = 'nest'; w.x = -5 + i * 1.7; w.z = 50 - i * .5; w.y = null; w.h = .6; };
 const begin = n => {
   if (NEEDS[n]) { hurry(NEEDS[n]); pump(); }
-  ch = n; prog = 0; stats.e3 = 0; stats.f3 = 0; P.carry = null; laid = []; near = null; alates.length = 0; P.energy = 100; lifeSeen = time; alarmT = 0;
-  const want = n > 2 ? 1 : 0; if (dug !== want) { dug = want; digAnim = want; nestM.shape(); roof.shape(); }
+  ch = n; prog = 0; past = false; run = newRun(); stats.e3 = 0; stats.f3 = 0; P.carry = null; laid = []; near = null; alates.length = 0; P.energy = 100; lifeSeen = time; alarmT = 0;
+  const want = n > 2 ? 1 : 0; if (dug !== want && !war.on) { dug = want; digAnim = want; nestM.shape(); roof.shape(); }
   if (n === 0 || n === FREE || n === FLOOD) hatch(); else if (mode === 'title' || n === 5 && P.zone === 'top') hatch();
   if (n === 0) { const w = workers.find(w => w.zone === 'nest') || workers[0]; w.zone = 'nest'; w.x = -20; w.z = 38; w.path = null; w.st = 'stay'; }
   else workers.forEach(w => { if (w.st === 'stay') w.st = 'idle'; });
@@ -862,25 +945,56 @@ const begin = n => {
   Object.assign(spider, n === 5 ? { on: true, x: 34, z: 24, st: 'come', hp: 40 } : { on: n === 3 || n === 4 || n === FREE, x: -68, z: 44, st: 'roam', hp: 20, t: 0 });
   if (n === 6) for (let i = 0; i < 4; i++) { const a = mk('alate', 'nest', 32 + cos(i * 1.6) * 3.4, 55 + sin(i * 1.6) * 3.4, i ? 1.35 : 1.6); a.st = 'wait'; alates.push(a); }
   weather(); lizardSet(); slugSet(); if (n === FREE || n === FLOOD) P.tint.copy(COL.pale);
-  turnPage(n); save(); const c = CH[n]; card(`<p><b>${c.n}</b>, ${c.day.toLowerCase()}</p><h2 id="ch">${c.t}</h2><p>${c.b}</p>${war.on ? warCard() : `<p class="do">${c.d}</p>`}`, [[n ? 'Get to work' : 'Stand up']]);
+  turnPage(n); save(); const c = CH[n]; card(`<p><b>${c.n}</b>, ${c.day.toLowerCase()}</p><h2 id="ch">${c.t}</h2><p>${c.b}</p>${war.on ? warCard() : `<p class="do">${c.d}</p>${n < FREE ? `<p class="aims">${starRow(n)} ${goalsOf(n).join(' · ')}</p>` : ''}${n ? '' : `<label>Difficulty <select id="cardhard">${LEVELS.map((t, i) => `<option value="${i}"${i === set.hard ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}`}`, [[n ? 'Get to work' : 'Stand up']]);
+  if (n === 0) $('cardhard').onchange = e => { setHard(+e.target.value); for (const o of e.target.options) o.defaultSelected = o.selected; $('card').querySelector('.aims').innerHTML = `${starRow(0)} ${goalsOf(0).join(' · ')}`; };
 };
 const metres = u => { const m = u * .0017; return m < 1 ? Math.round(m * 100) + ' cm' : m.toFixed(1) + ' m'; };
 const advance = (k = 1) => {
   prog += k; if (prog < CH[ch].need || mode !== 'play') return;
   prog = CH[ch].need; sfx.good();
-  if (ch === 7) return ending(); if (ch === FREE) { if (!stats.won) { stats.won = 1; learn('many'); say('Sixty ants. The colony is thriving. Keep going as long as you like.', 7); } return; }
-  mode = 'wait'; say(['She smells like home.', 'The brood is safe and fed.', 'A new room, one mouthful at a time.', 'The pantry is filling up.', 'The herd is safe.', 'The spider runs. The colony holds.', 'They are gone. You will never see them again.', '', 'The rain stops. The wall held, and every larva is dry.', 'It drops its own tail and runs! The tail will feed the colony for weeks.', 'The slug goes still. Hundreds of meals, and every ant had a bite.', 'One warm ball, one slow heartbeat. Then the snow melts.'][ch], 2.6);
+  if (ch === 7) { learn('end'); finishRun(7); past = true; return ending(); } if (ch === FREE) { if (!stats.won) { stats.won = 1; learn('many'); won.film = true; keepWon(); seasons(); } return; }
+  mode = 'wait'; past = true; say(['She smells like home.', 'The brood is safe and fed.', 'A new room, one mouthful at a time.', 'The pantry is filling up.', 'The herd is safe.', 'The spider runs. The colony holds.', 'They are gone. You will never see them again.', '', 'The rain stops. The wall held, and every larva is dry.', 'It drops its own tail and runs! The tail will feed the colony for weeks.', 'The slug goes still. Hundreds of meals, and every ant had a bite.', 'One warm ball, one slow heartbeat. Then the snow melts.'][ch], 2.6);
   waitT = 2.4;
 };
 let waitT = 0;
+const setHard = n => { set.hard = clamp(n | 0, 0, 2); try { localStorage.setItem('ant-set', JSON.stringify(set)); } catch (e) { } };
+const onward = () => { if (ch === 7) { pop++; begin(FLOOD); } else begin(ch + 1); };
+const offers = () => { const k = Object.keys(UPS), a = paid.length * 5 % 6; return k.map((_, i) => k[(a + i * (i % 2 ? 5 : 1) + 6) % 6]).concat(k).filter((q, i, L) => kit[q] < 2 && L.indexOf(q) === i).slice(0, 3); }; // the same three until one is chosen
+const report = () => { // how the stage went, then one improvement for the colony
+  const c = CH[ch], G = goalsOf(ch, run.hard), N = run.now || [false, false, false], keep = starsOf(ch), up = owed > 0 ? offers() : [];
+  card(`<p><b>${c.n}</b>, ${LEVELS[run.hard]}</p><h2 id="ch">${countStars(ch) === 3 ? 'All three stars' : 'Chapter done'}</h2><ul class="goals">${G.map((t, i) => `<li class="${keep[i] ? 'on' : ''}"><span class="stars" aria-hidden="true">${keep[i] ? '★' : '<i>★</i>'}</span><span>${t}<small>${N[i] ? 'Done' : keep[i] ? 'Done before' : i === 0 ? run.whole ? `You took ${clockOf(run.t)}` : 'Only counts when you play the chapter in one go' : i === 1 ? run.whole ? SAFE.has(ch) ? run.lost ? 'You did not survive' : `You were hit ${run.hurt} ${run.hurt === 1 ? 'time' : 'times'}` : `You went down to ${max(0, floor(run.low))}` : 'Only counts when you play the chapter in one go' : 'There is more to find. Look in the journal for hints'}</small></span></li>`).join('')}</ul>${up.length ? '<p class="do">Choose one improvement for your colony. It also counts in a colony war.</p>' : ''}`,
+    up.length ? up.map(k => [`${UPS[k][0]}${kit[k] ? ' 2' : ''}|${UPS[k][1]}`, () => { kit[k]++; owed--; sfx.good(); save(); if (owed > 0 && offers().length) report(); else onward(); }])
+      : [[`Next: ${CH[ch === 7 ? FLOOD : ch + 1].n}`, onward], ['Play it again', () => begin(ch)], ...(far > ch + 1 ? [[`Back to ${CH[far].n.toLowerCase()}`, () => begin(far)]] : [])]);
+  if (up.length) { $('card').className = 'ups'; const B = [...$('card').querySelectorAll('.row:last-child button')]; for (const b of B) { const [t, d] = b.textContent.split('|'); b.replaceChildren(t, Object.assign(document.createElement('small'), { textContent: d })); b.className = ''; b.disabled = true; } setTimeout(() => { for (const b of B) b.disabled = false; if (padCard() === $('card') && B[0].isConnected) B[0].focus({ preventScroll: true }); }, 500); } // a moment's wait, so a key press left over from the game chooses nothing
+};
+/* the colony through a year: a short film when it reaches 60 ants */
+const YEAR = [
+  ['Spring', s => `You moved ${s.eggs} ${s.eggs === 1 ? 'egg' : 'eggs'} and fed ${s.fed} ${s.fed === 1 ? 'larva' : 'larvae'}. They are the workers you see now.`, PALS => PALS[0]],
+  ['Summer', s => `You carried ${s.food} ${s.food === 1 ? 'load' : 'loads'} home and walked ${metres(s.far)}. Your trails led the others to food.`, PALS => PALS[3]],
+  ['Autumn', s => `You moved ${s.soil} ${s.soil === 1 ? 'pellet' : 'pellets'} of soil. The nest is deeper and safer for it.`, () => ['#8fa6bd', '#f0c890', '#ffc987', 2.7, .4, 1.2]],
+  ['Winter', () => 'The garden is white and silent. Far below, the whole colony sleeps around its queen.', PALS => PALS[11]],
+  ['Spring again', () => `${pop} ants wake up. None of them will remember you, but everything you did is still here.`, () => ['#7d94c4', '#ffc9a0', '#ffd0a0', 2.6, .34, .9]]];
+const film = { on: false, t: 0, i: -1, back: null }, SCENE = 8; // back: watched again from the title, so the saved colony is put back as it was
+const seasons = () => {
+  mode = 'film'; Object.assign(film, { on: true, t: 0, i: -1 }); hideMe = true; P.carry = null; spider.on = false; snd.gap = 0; if (locked()) document.exitPointerLock(); keys.clear(); stick.x = stick.y = 0; teleport('top', 5, 9, 0); mow(0, 0, 27); $('hud').hidden = true; $('film').hidden = false; $('fskip').focus({ preventScroll: true });
+};
+const filmTick = dt => {
+  film.t += dt; const i = min(YEAR.length, floor(film.t / SCENE)); if (i === film.i) return; if (i >= YEAR.length) return filmEnd(); film.i = i; $('fname').textContent = YEAR[i][0]; $('ftext').textContent = YEAR[i][1](stats);
+  workers.forEach((w, k) => { if (w.st === 'fight') w.st = 'idle'; if (i === 3 && w.zone === 'top') Object.assign(w, inRoom('queen', .7), { y: null, st: 'idle', path: null, then: null, carry: null, route: null, t: 9 }); else if (i !== 3 && k % 3 === 0 && w.zone === 'nest' && !w.path) { const a = Math.random() * 7, d = rr(5, 15); Object.assign(w, { zone: 'top', x: cos(a) * d, z: sin(a) * d, y: null }); } });
+};
+const filmEnd = () => {
+  if (!film.on) return; film.on = false; resize(); hideMe = false; regrow(); $('film').hidden = true; $('hud').hidden = false; mode = 'play'; if (film.back) { const k = film.back.k; quit(); film.back = null; kept = k; try { k ? localStorage.setItem('ant-life', k) : localStorage.removeItem('ant-life'); } catch (e) { } offer(); return; } const s = stats, item = (v, l) => `<div><dt>${l}</dt><dd>${v}</dd></div>`, ups = Object.keys(UPS).filter(k => kit[k]).map(k => UPS[k][0].toLowerCase() + (kit[k] > 1 ? ' 2' : ''));
+  card(`<h2 id="ch">The colony goes on</h2><p>You lived many small lives, and the nest outlived every one. This is what they added up to.</p><dl>${item(pop, 'Ants in the nest')}${item(s.food, 'Loads carried home')}${item(s.eggs, 'Eggs moved')}${item(s.fed, 'Larvae fed')}${item(s.soil, 'Soil moved')}${item(metres(s.far), 'Walked, life size')}${item(s.lost, 'Lives lost')}${item(`${jr.finds.size} of ${Object.keys(FINDS).length}`, 'Discoveries')}${item(`${sumStars()} of ${FREE * 3}`, 'Stars')}</dl>${ups.length ? `<p>Improvements: ${ups.join(', ')}.</p>` : ''}`, [['Keep playing', () => { }], ['Chapters', () => { pause(); openCh(); }], ['Quit to title', quit]]);
+};
+$('fskip').onclick = filmEnd;
+addEventListener('keydown', e => { if (mode !== 'film' || !['Escape', 'KeyP', 'KeyE'].includes(e.code)) return; e.stopPropagation(); filmEnd(); }, true);
 const ending = () => {
-  learn('end');
   const s = stats, item = (v, l) => `<div><dt>${l}</dt><dd>${v}</dd></div>`;
   card(`<h2 id="ch">One small life</h2><p>The larva eats. You tuck your legs in beside the warm brood and do not get up again. Soon a nestmate will carry you out, and someone younger will take your trail.</p><dl>${item(s.eggs, 'Eggs moved')}${item(s.fed, 'Larvae fed')}${item(s.soil, 'Pellets dug')}${item(s.food, 'Loads carried home')}${item(s.met, 'Nestmates touched')}${item(metres(s.far), 'Walked, life size')}</dl><p class="do">The larva you just fed will be a worker by summer.</p>`,
-    [['Hatch again', () => { pop++; begin(FLOOD); }]]);
+    [['See your stars', report]]);
 };
 const die = () => {
-  stats.lost++; pop = max(8, pop - 1); sfx.hurt(); rumble(500, .7); const c = P.carry; P.carry = null; laid = []; sl.goo = 0; if (wx.grub) { wx.grub.held = false; wx.grub = null; } wx.cold.forEach(w => w.held = false); wx.drops.length = 0;
+  stats.lost++; run.lost++; pop = max(8, pop - 1); sfx.hurt(); rumble(500, .7); const c = P.carry; P.carry = null; laid = []; sl.goo = 0; if (wx.grub) { wx.grub.held = false; wx.grub = null; } wx.cold.forEach(w => w.held = false); wx.drops.length = 0;
   card(`<h2 id="ch">You did not make it</h2><p>${c ? 'What you were carrying is lost. ' : ''}In a garden, foragers often live only a few weeks once they start going outside. The colony does not stop: another ant picks up the same job.</p>`, [['Wake as another worker', () => { hatch(); P.energy = 100; if (ch === 5) Object.assign(spider, { x: 34, z: 24, st: 'come' }); alates.forEach(a => { if (a.st === 'follow') { a.st = 'wait'; a.zone = 'nest'; a.x = 32 + rr(-3, 3); a.z = 55 + rr(-3, 3); a.y = null; } }); if (ch === 7) prog = 0; workers.forEach(w => { if (w.st === 'squad') Object.assign(w, { zone: 'nest', x: COCOON.x + rr(-4, 4), z: COCOON.z + rr(-4, 4), y: null }); }); }]]);
 };
 
@@ -901,7 +1015,7 @@ const spots = () => {
     if (c === 'food' || c === 'dew') {
       for (const l of larvae) if (l.hungry || ch === 7) add(l.x, l.z, 3, 0, 'Feed the larva', () => { P.carry = null; l.hungry = false; l.t = rr(50, 90); l.s = min(1.35, l.s + .1); stats.fed++; sfx.drop(); if (ch === 1 && stats.e3 >= 3) advance(); if (ch === 7 && prog >= 1) advance(); });
       if (P.own) { if (ch === FREE) add(STORE.x, STORE.z, 5, 6, 'Put it back', () => { P.carry = null; food++; sfx.drop(); }); }
-      else if (ch !== 7) add(STORE.x, STORE.z, 6, 1, 'Store it', () => { P.carry = null; sfx.drop(); stats.food++; if (ch === WINTER && prog < 3) advance(); if (ch === 4 && c === 'dew' && prog >= 2) advance(); stored(); });
+      else if (ch !== 7) add(STORE.x, STORE.z, 6, 1, 'Store it', () => { P.carry = null; sfx.drop(); stats.food++; if (ch === WINTER && prog < 3) advance(); if (ch === 4 && c === 'dew' && prog >= 2) advance(); stored(); for (let i = 0; i < kit.carry && mode === 'play'; i++) stored(); });
     }
     if (!c && food > 0 && ch > 0) {
       if (P.energy < 80) add(STORE.x, STORE.z, 5, 0, 'Eat', () => { food--; P.energy = 100; sfx.pick(); });
@@ -920,7 +1034,7 @@ const spots = () => {
       if (c === 'soil') at(4.6, -1, 'Drop soil on the slime', () => { P.carry = null; P.bite = .25; stats.soil++; sl.dry++; sfx.drop(); advance(); if (prog === 4) say('The slime is dry and crumbly. Now, everyone!', 4); });
       if (prog === 4) at(8, -1, 'Call the swarm', () => { sfx.alarm(); ring = .01; summon(); advance(); say('The whole nest smells the alarm. Here they come!', 4); });
       if (!c && prog < 4) at(4, 4, 'Bite the slug', () => { if (P.bite > 0) return; P.bite = .25; sfx.splash(.06); sl.goo = 1.2; say('Slime glues your jaws shut. Dry it with soil first.'); });
-      if (prog >= 5) at(4.4, -2, 'Bite the slug', () => { if (P.bite > 0) return; P.bite = .25; sfx.bite(); hitSlug(1); });
+      if (prog >= 5) at(4.4, -2, 'Bite the slug', () => { if (P.bite > 0) return; P.bite = .25; sfx.bite(); hitSlug(jawsNow()); });
     }
     if (ch === WINTER) {
       if (c === 'sister') add(ROOM.queen[0], ROOM.queen[1], 10, 0, 'Lay her in the warm', () => { P.carry = null; const i = wx.cold.findIndex(w => w.held); wx.cold[i].held = false; warm(wx.cold[i], i); sfx.drop(); say('Her legs twitch. She is thawing out.'); advance(); if (prog === 6) say('Everyone is in. Now shut the winter out.', 5); });
@@ -939,15 +1053,15 @@ const spots = () => {
     }
     if (lz.on && lz.st !== 'flee' && prog >= 3) {
       const nip = f => () => { if (P.bite > 0) return; P.bite = .25; sfx.bite(); f(); };
-      if (prog < 7) for (let i = 0; i < 4; i++) { const q = footAt(i); if (!lz.feet[i].pin) add(q.x, q.z, 4.6, -2, 'Bite its toes', nip(() => { lz.mark = i; hitFoot(i, 1); })); }
+      if (prog < 7) for (let i = 0; i < 4; i++) { const q = footAt(i); if (!lz.feet[i].pin) add(q.x, q.z, 4.6, -2, 'Bite its toes', nip(() => { lz.mark = i; hitFoot(i, jawsNow()); })); }
       const m = lzAt(sin(lz.yaw) * 6, 8.6 + cos(lz.yaw) * 6); if (prog >= 7 && prog < 9 && lz.st !== 'reel') add(m.x, m.z, 8, -2, 'Spray acid at its face', () => { P.bite = .25; lz.spray = .6; lz.st = 'reel'; lz.t = 1.9; sfx.splash(.09); beep(1400, .4, 'sawtooth', .03, 300); knock(atan2(P.x - m.x, P.z - m.z), 0); say(prog === 7 ? 'It shuts its eyes and thrashes! Once more.' : 'It cannot see. Get to the tail!', 4); advance(); });
       if (prog === 9) { const q = lzAt(0, -12); add(q.x, q.z, 6, -2, 'Bite the tail', () => { P.bite = .25; sfx.bite(); rumble(400, 1); lz.off = { x: lz.tail.position.x, z: lz.tail.position.z, h: lz.h, t: 0 }; lz.st = 'flee'; food += 15; workers.forEach(w => { if (w.st === 'squad') { w.st = 'idle'; w.t = rr(2, 5); } }); advance(); }); }
       if (prog < 7) for (const z of [-5, 0, 5]) { const q = lzAt(0, z); add(q.x, q.z, 5.4, 4, 'Bite its scales', nip(() => say('Your jaws slide off. The toes are softer.'))); }
     }
     if (ch === WINTER && !c && prog >= 3 && prog < 6) for (const w of wx.cold) if (!w.safe && !w.held) add(w.x, w.z, 3.6, 0, 'Pick up your frozen sister', () => { take('sister'); w.held = true; });
     if (c === 'soil' && ch !== FLOOD && ch !== WINTER && hypot(P.x, P.z) > 8) o.push({ d: 0, pr: 1, label: 'Drop the soil', act: () => { pellets.push({ x: P.x + sin(P.h) * 1.7, z: P.z + cos(P.h) * 1.7, s: rr(.5, .7) }); P.carry = null; stats.soil++; sfx.drop(); if (ch === 2) advance(); } });
-    for (const b of birds) if (b.on && !b.fly) add(b.x, b.z, 4.4, -1, 'Bite the ladybird', () => { P.bite = .25; sfx.bite(); b.x += sin(P.h) * 1.6; b.z += cos(P.h) * 1.6; if (--b.hp <= 0) { b.fly = .01; if (ch === 4) advance(); } });
-    if (spider.on && spider.st !== 'flee') add(spider.x, spider.z, 6.4, -2, 'Bite the spider', () => { if (P.bite > 0) return; P.bite = .25; sfx.bite(); hitSpider(1); });
+    for (const b of birds) if (b.on && !b.fly) add(b.x, b.z, 4.4, -1, 'Bite the ladybird', () => { P.bite = .25; sfx.bite(); b.x += sin(P.h) * 1.6; b.z += cos(P.h) * 1.6; if ((b.hp -= jawsNow() / diff('tough')) <= 0) { b.fly = .01; if (ch === 4) advance(); } });
+    if (spider.on && spider.st !== 'flee') add(spider.x, spider.z, 6.4, -2, 'Bite the spider', () => { if (P.bite > 0) return; P.bite = .25; sfx.bite(); hitSpider(jawsNow()); });
   }
   for (const w of workers) if (w.zone === P.zone && !(ch === 0 && prog === 1)) add(w.x, w.z, 2.8, 5, 'Touch antennae', () => {
     sfx.touch(); stats.met++; w.h = atan2(P.x - w.x, P.z - w.z); if (w.st === 'idle') w.t = 2; if (ch === 0 && prog < 1) { say('She passes you a drop of food, mouth to mouth. Ants share a stomach this way.', 5); P.energy = 100; advance(); return; }
@@ -962,7 +1076,7 @@ const alarm = () => {
   let n = 0; for (const w of workers) if (n < 16 && w.st !== 'stay') { n++; if (w.zone === 'nest') { w.zone = 'top'; w.x = rr(-2, 2); w.z = rr(-2, 2); w.y = null; } w.carry = null; w.path = null; w.st = 'fight'; w.t = rr(0, 6); }
 };
 const hitSpider = k => {
-  if (!spider.on || spider.st === 'flee') return; spider.hp -= k; if (ch === 5) prog = clamp((40 - spider.hp) / 2, 0, 19.9);
+  if (!spider.on || spider.st === 'flee') return; spider.hp -= k / diff('tough'); if (ch === 5) prog = clamp((40 - spider.hp) / 2, 0, 19.9);
   if (spider.hp <= 0) { spider.st = 'flee'; spider.t = 6; workers.forEach(w => { if (w.st === 'fight') { w.st = 'idle'; w.t = 1; } }); if (ch === 5) { prog = 19; advance(); } else say('The spider has had enough.'); }
 };
 
@@ -1055,18 +1169,19 @@ const tickSpider = dt => {
   const to = (x, z, v) => { const h = atan2(x - s.x, z - s.z), df = wrap(h - s.h); s.h += clamp(df, -3.2 * dt, 3.2 * dt); sp = v * max(.2, cos(min(1.5, abs(df)))); };
   if (s.st === 'flee') { to(s.x * 3, s.z * 3, 17); if (home > 118) { s.on = ch === FREE; s.x = -68; s.z = 44; s.hp = 20; s.st = 'roam'; } }
   else if (s.st === 'rear') { s.h += clamp(wrap(atan2(P.x - s.x, P.z - s.z) - s.h), -1.6 * dt, 1.6 * dt); if (s.t < 0) { s.st = 'dash'; s.t = .38; s.hit = false; } }
-  else if (s.st === 'dash') { sp = 27; if (!s.hit && pd < (fps ? 5.6 : 3.9)) { s.hit = true; P.energy -= 26; sfx.hurt(); rumble(260, .9); hurt = 1; P.kx = sin(s.h) * 26; P.kz = cos(s.h) * 26; say('Hit! Step aside when it rears up.'); } if (s.t < 0) { s.st = 'rest'; s.t = 1.7; } }
+  else if (s.st === 'dash') { sp = 27; if (!s.hit && pd < (fps ? 5.6 : 3.9)) { s.hit = true; harm(26); sfx.hurt(); rumble(260, .9); hurt = 1; P.kx = sin(s.h) * 26; P.kz = cos(s.h) * 26; say('Hit! Step aside when it rears up.'); } if (s.t < 0) { s.st = 'rest'; s.t = 1.7; } }
   else if (s.st === 'rest') { if (s.t < 0) s.st = ch === 5 ? 'come' : 'hunt'; }
   else {
     const hunt = ch === 5 ? pd < 60 : pd < 22 && home > 24 && ch !== 4;
-    if (hunt) { if (pd > 7) to(P.x, P.z, ch === 5 ? 6.5 : 7.5); else to(P.x, P.z, 0); if (pd < 9.5 && abs(wrap(atan2(P.x - s.x, P.z - s.z) - s.h)) < .5) { s.st = 'rear'; s.t = .75; play('spider', .55); } }
+    if (hunt) { if (pd > 7) to(P.x, P.z, ch === 5 ? 6.5 : 7.5); else to(P.x, P.z, 0); if (pd < 9.5 && abs(wrap(atan2(P.x - s.x, P.z - s.z) - s.h)) < .5) { s.st = 'rear'; s.t = .75 * diff('warn'); play('spider', .55); } }
     else if (ch === 5) { if (home > 17) to(0, 0, 5); }
     else { if (s.t < 0 || !s.to) { s.t = rr(4, 9); const a = rr(2, 3.2); s.to = { x: cos(a) * rr(55, 85), z: sin(a) * rr(40, 80) }; } if (dist(s, s.to) > 3) to(s.to.x, s.to.z, 4); }
   }
   s.x += sin(s.h) * sp * dt; s.z += cos(s.h) * sp * dt; poseSpider(s, sp, dt);
 };
 let hurt = 0;
-const knock = (a, e, k = 24) => { P.kx = sin(a) * k; P.kz = cos(a) * k; if (!e) return; P.energy -= e; sfx.hurt(); rumble(260, .9); hurt = 1; };
+const harm = e => { P.energy -= e * diff('hit') * (1 - .15 * kit.shell); run.hurt++; };
+const knock = (a, e, k = 24) => { P.kx = sin(a) * k; P.kz = cos(a) * k; if (!e) return; harm(e); sfx.hurt(); rumble(260, .9); hurt = 1; };
 const tickSlug = dt => {
   const s = sl; s.g.visible = s.on; s.goo = max(0, s.goo - dt); if (!s.on) return; const live = P.zone === 'nest' && mode === 'play', pd = P.zone === 'nest' ? dist(P, s) : 99; s.t -= dt; s.burst = max(0, s.burst - dt); let sp = 0, puff = 0;
   if (s.st === 'dead') { s.dead = min(1, s.dead + dt * .5); }
@@ -1074,7 +1189,7 @@ const tickSlug = dt => {
     s.st = 'calm'; s.t = prog < 5 ? rr(6, 9) : rr(4.5, 6.5); s.burst = .7; sfx.splash(.12); beep(90, .5, 'sawtooth', .06, 45);
     if (live && pd < 7.4) { knock(atan2(P.x - s.x, P.z - s.z), 13, 16); s.goo = 2.4; say('Slimed! Back off when it swells.'); }
     for (const w of workers) if (w.st === 'swarm' && dist(w, s) < 6) { w.lift = 0; w.daze = rr(.8, 2); const a = atan2(w.x - s.x, w.z - s.z); w.x += sin(a) * 2.6; w.z += cos(a) * 2.6; push(w); } } }
-  else { sp = .5; if (live && pd < 16) s.h += clamp(wrap(atan2(P.x - s.x, P.z - s.z) - s.h), -1, 1) * .2 * dt; if (s.t < 0 && pd < 12) { s.st = 'swell'; s.t = 1.3; if (!play('slug', .55)) beep(70, 1.1, 'triangle', .1, 210); } }
+  else { sp = .5; if (live && pd < 16) s.h += clamp(wrap(atan2(P.x - s.x, P.z - s.z) - s.h), -1, 1) * .2 * dt; if (s.t < 0 && pd < 12) { s.st = 'swell'; s.t = 1.3 * diff('warn'); if (!play('slug', .55)) beep(70, 1.1, 'triangle', .1, 210); } }
   s.puff = lerp(s.puff, puff, min(1, dt * (puff ? 2.5 : 10))); s.ph += dt * (s.st === 'dead' ? 0 : 1.6); const ox = ROOM.fresh[0] + .5, oz = ROOM.fresh[1]; s.x = clamp(s.x + sin(s.h) * sp * dt, ox - 1.2, ox + 1.2); s.z = clamp(s.z + cos(s.h) * sp * dt, oz - 1.2, oz + 1.2);
   if (live && s.st !== 'dead') for (const z of [-4.6, -2.3, 0, 2.3, 4.6]) { const q = slAt(0, z); out(P, q.x, q.z, 2.5 - abs(z) * .16); }
   s.g.position.set(s.x, nestY(s.x, s.z) - .28, s.z); s.g.rotation.y = s.h; const fat = 1 + s.puff * .3 + (s.st === 'swell' && !calm ? sin(time * 26) * .015 : 0), flat = 1 - s.dead * .45; s.g.scale.set(fat * (1 + s.dead * .18), (1 + s.puff * .38) * flat, 1 - s.puff * .13);
@@ -1088,7 +1203,7 @@ const tickLizard = dt => {
   else if (s.st === 'reel') { yaw = sin(time * 13) * .7; dip = -.25; gape = .5; if (s.t < 0) { s.st = 'rest'; s.t = 1.6; } }
   else {
     turn = clamp(wrap((live ? atan2(P.x - s.x, P.z - s.z) : atan2(-s.x, -s.z)) - s.h), -1, 1) * .42 * (1 - pins / 4) * dt; yaw = pd < 40 ? clamp(rel, -1.2, 1.2) : sin(time * .5) * .5; dip = pd < 24 ? .22 : 0;
-    if (s.st === 'rest') { if (s.t < 0 && pd < 20 && abs(rel) < 2.1 && prog >= 3) { s.st = 'aim'; s.t = 1; if (!play('lizard', .55)) beep(120, .5, 'sawtooth', .04, 260); } }
+    if (s.st === 'rest') { if (s.t < 0 && pd < 20 && abs(rel) < 2.1 && prog >= 3) { s.st = 'aim'; s.t = diff('warn'); if (!play('lizard', .55)) beep(120, .5, 'sawtooth', .04, 260); } }
     else if (s.st === 'aim') { dip = .42; gape = .3; if (s.t > .45) { s.tgt.x = P.x; s.tgt.z = P.z; } if (s.t < 0) { s.st = 'lick'; s.t = .42; beep(260, .14, 'square', .07, 90); if (live && dist(P, s.tgt) < 2.3) { knock(atan2(P.x - s.x, P.z - s.z), 22); say('Its tongue got you! Move when the ring closes.'); } } }
     else if (s.st === 'lick') { yaw = s.yaw; dip = .42; gape = .55; if (s.t < 0) { s.st = 'rest'; s.t = rr(1.5, 2.5); } }
   }
@@ -1125,7 +1240,7 @@ const GROW = ['Armour', 'Jaws', 'Legs', 'Armour', 'Jaws'], COST = [6, 8, 10, 12,
 const has = (h, k) => { let n = 0; for (let i = 0; i < h.lvl; i++) if (GROW[i] === k) n++; return n; };
 const WILD = { grow: .75, lvl: 3, brood: 10 };                    // nests nobody leads grow slower, stop at level 3, keep fewer larvae and never dig for more space
 const feed = (h, n) => { while (n-- > 0) if (h.lvl < (h.own ? 5 : WILD.lvl) && ++h.got % 3 === 0) { if (++h.pot >= COST[h.lvl]) { h.pot = 0; h.lvl++; } } else h.food++; };
-const armour = (h, k) => k * [1, .8, .68][has(h, 'Armour')], jaws = (h, k) => k * [1, 1.15, 1.45][has(h, 'Jaws')], pace = (h, lead) => has(h, 'Legs') ? lead ? 1.08 : 1.15 : 1;
+const kitOf = h => !h.own ? NOKIT : h.own === war.me ? kit : h.kit || NOKIT, armour = (h, k) => k * [1, .8, .68][has(h, 'Armour')] * (1 - .06 * kitOf(h).shell), jaws = (h, k) => k * [1, 1.15, 1.45][has(h, 'Jaws')] * (h.own ? 1 + .06 * kitOf(h).bite : diff('wild')), pace = (h, lead) => (has(h, 'Legs') ? lead ? 1.08 : 1.15 : 1) * (1 + .03 * kitOf(h).legs), pellet = h => (1 + .25 * kitOf(h).dig) / DIG;
 const DIG = 8, spaceOf = h => 18 + floor(h.dug * 12 + .01);     // a nest starts with room for 18 ants; eight pellets of soil dug out of the new room make space for 30
 const QP = { x: -1, z: 57 }, BP = { x: 22, z: 23 };             // underground: the queen, and the larvae in the nursery
 const place = (a, inn, x, z) => { a.inn = inn; a.zone = inn < 0 ? 'top' : 'nest'; a.x = x; a.z = z; a.y = null; a.way = null; }; // inn: whose nest somebody is in, or -1 for up in the garden
@@ -1189,32 +1304,34 @@ const lookOut = () => { // 0 never seen, 1 seen before, 2 in sight now
   for (const h of war.hv) if (h.on && !h.known && h !== m && sight(h)) { h.known = true; if (war.q === 1) { sfx.good(); say(`Your ants found ${whose(h)}!`, 4); } }
 };
 
-/* the wide garden: ground, rocks, plants and food out beyond the old garden. Built the first time there is a war, the same on every machine */
+/* the wide garden: ground, rocks, plants and food out beyond the old garden. Built in small pieces while the title or the story is showing, the same on every machine */
 const wide = new T.Group(), crags = [], extra = [], tiles = []; wide.visible = false; top3.add(wide);
 const openAt = (a, d, r) => { for (let n = 0; n < 60; n++) { const b = a + (n % 2 ? 1 : -1) * n * .035, x = cos(b) * d, z = sin(b) * d; if (stones.every(s => hypot(x - s.x, z - s.z) > s.r + r + 4) && hypot(x - PLANT.x, z - PLANT.z) > 14 + r && SITES.every(s => hypot(x - s.x, z - s.z) > 24 + r)) return { x, z }; } return { x: cos(a) * d, z: sin(a) * d }; };
-const widen = () => {
-  if (!tiles.length) {
-    const keep = seed; seed = 4242;
+const laying = (function* () {
     for (let t = 0; crags.length < 52 && t < 2500; t++) { const a = R() * 7, d = Math.sqrt(lerp(104 * 104, (LAND - 6) ** 2, R())), r = 6 + R() * 9, q = { x: cos(a) * d, z: sin(a) * d, r, h: r * (.45 + R() * .15) }; if (SITES.every(s => dist(s, q) > r + 25) && [...stones, ...crags].every(s => dist(s, q) > r + s.r + 9)) crags.push(q); }
-    stones.push(...crags); for (const s of crags) rock(s, wide);
+    yield; for (const s of crags) { rock(s, wide); yield; }
     const low = (x, z) => ground(x, z) - (max(abs(x), abs(z)) < 142 ? .25 : 0);
-    const E = [-355, -247, -139, 0, 139, 247, 355]; for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if (i < 2 || i > 3 || j < 2 || j > 3) { const w = E[i + 1] - E[i], d = E[j + 1] - E[j]; field(E[i], E[j], w, d, Math.round(w / 2.1), Math.round(d / 2.1), low, soilCol, garden.material, wide); }
+    const E = [-355, -247, -139, 0, 139, 247, 355]; for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if (i < 2 || i > 3 || j < 2 || j > 3) { const w = E[i + 1] - E[i], d = E[j + 1] - E[j]; field(E[i], E[j], w, d, Math.round(w / 2.1), Math.round(d / 2.1), low, soilCol, garden.material, wide, true); yield* wide.children[wide.children.length - 1].steps(); }
     for (let n = 0; n < 10; n++) { const i = n % 5, s = SITES[i]; // something good to eat between each nest and the next, and on the way from each nest to the middle
       const q = SITES[(i + 1) % 5], a = n < 5 ? atan2(s.z + q.z, s.x + q.x) : atan2(s.z, s.x), o = sources[n % 3], e = { ...o, ...openAt(a, n < 5 ? 205 : 135, o.r), amt: o.max }; e.mesh = mesh(o.mesh.geometry, o.mesh.material, wide); e.mesh.rotation.copy(o.mesh.rotation); extra.push(e);
     }
     const box = new Map(), TILE = 80, grow = (j, x, z, m, c, bl) => { const k = floor(x / TILE) * 100 + floor(z / TILE); if (!box.has(k)) box.set(k, { x: (floor(x / TILE) + .5) * TILE, z: (floor(z / TILE) + .5) * TILE, g: KIT.map(() => []) }); box.get(k).g[j].push({ x, z, m, c, bl }); };
-    const fits = (x, z) => clear(x, z, 1) && extra.every(s => hypot(x - s.x, z - s.z) > s.r + 3);
-    for (let k = 0; k < 7600;) { // grass: tall and short, then a thick wall of it round the edge
+    yield; const fits = (x, z) => clear(x, z, 1) && extra.every(s => hypot(x - s.x, z - s.z) > s.r + 3);
+    for (let k = 0, t = 0; k < 7600;) { if (++t % 60 === 0) yield; // grass: tall and short, then a thick wall of it round the edge
       const kind = k < 3900 ? 0 : k < 5100 ? 1 : 2, a = R() * 7, d = kind === 1 ? LAND + 2 + R() * 42 : Math.sqrt(lerp(104 * 104, (LAND + 3) ** 2, R())), x = cos(a) * d, z = sin(a) * d, big = kind < 2;
       if (kind !== 1 && !fits(x, z) || kind === 0 && (fbm(x * .06 + 40, z * .06) < .44 && R() < .85 || crowd(x, z, 1))) continue;
       const h = big ? 13 + R() * 22 : 1.5 + R() * 4, w = big ? 1 + R() * 1.1 : .35 + R() * .4, bl = big ? {} : 0; if (big) block(x, z, w * .4 + .35, bl);
       grow(0, x, z, M4(x, ground(x, z) - .3, z, w, h, h * .8, 0, R() * 7, (R() - .5) * .3), new T.Color().setHSL(.18 + R() * .09, .42, .55 + R() * .35), bl); k++;
     }
-    [0, 1250, 540, 70, 105, 44].forEach((n, j) => { for (let k = 0, t = 0; k < n && t++ < n * 40;) { const a = R() * 7, d = Math.sqrt(lerp(106 * 106, LAND * LAND, R())), x = cos(a) * d, z = sin(a) * d; if (fits(x, z) && !crowd(x, z, 1)) { owner = {}; const m = KIT[j].f(x, z); grow(j, x, z, m, null, owner); owner = undefined; k++; } } });
-    for (const b of box.values()) { const g = new T.Group(); wide.add(g); tiles.push({ x: b.x, z: b.z, g }); b.g.forEach((L, j) => { if (!L.length) return; const o = instanced(KIT[j].g, KIT[j].m, L.length, g); L.forEach((q, k) => { o.setMatrixAt(k, q.m); if (q.c) o.setColorAt(k, q.c); blades.push({ x: q.x, z: q.z, k, bl: q.bl, im: o }); }); }); }
-    seed = keep;
-  } else stones.push(...crags);
-  sources.push(...extra); wide.visible = true; LIMIT = LAND;
+    for (const [j, n] of [0, 1250, 540, 70, 105, 44].entries()) { for (let k = 0, t = 0; k < n && t++ < n * 40;) { if (t % 40 === 0) yield; const a = R() * 7, d = Math.sqrt(lerp(106 * 106, LAND * LAND, R())), x = cos(a) * d, z = sin(a) * d; if (fits(x, z) && !crowd(x, z, 1)) { owner = {}; const m = KIT[j].f(x, z); grow(j, x, z, m, null, owner); owner = undefined; k++; } } }
+    for (const b of box.values()) { const g = new T.Group(); wide.add(g); tiles.push({ x: b.x, z: b.z, g }); b.g.forEach((L, j) => { if (!L.length) return; const o = instanced(KIT[j].g, KIT[j].m, L.length, g); L.forEach((q, k) => { o.setMatrixAt(k, q.m); if (q.c) o.setColorAt(k, q.c); blades.push({ x: q.x, z: q.z, k, bl: q.bl, im: o }); }); }); yield; }
+})();
+let laySeed = 4242;
+const lay = () => { // one more piece; true when all of it is there. The story must not notice, so its own stones and dice are put back
+  const keep = seed, n = stones.length; seed = laySeed; stones.push(...crags); try { return laying.next().done; } finally { laySeed = seed; seed = keep; stones.length = n; }
+};
+const widen = () => {
+  while (!lay()); stones.push(...crags); sources.push(...extra); wide.visible = true; LIMIT = LAND;
 };
 const narrow = () => { stones.length -= crags.length; sources.length -= extra.length; wide.visible = false; LIMIT = 98; for (const q of KIT) q.o.visible = true; };
 const frus = new T.Frustum(), frM = new T.Matrix4(), ballT = new T.Sphere(V(0, 0, 0), 66);
@@ -1227,7 +1344,7 @@ const trim = () => { // only draw the parts of the wide garden that can be seen,
 /* going in and coming out */
 const warCard = () => `<ul><li><b>Grow:</b> your ants gather food by themselves, the fed queen lays eggs, and fed larvae become new ants. The more ants stay home, the faster it goes.</li><li><b>Level up:</b> part of the food they bring home makes every ant tougher, stronger or faster. It happens by itself, up to level 5.</li><li><b>Dig:</b> the nest has space for 18 ants. Dig out the new room beside the queen to fit 30. The soil builds a wall round your door. Your ants help when it gets crowded.</li><li><b>Explore:</b> the map is dark until your ants have been there. Recruit ants in your own nest to take them along. There is more food out in the garden, but spiders and locusts too.</li><li><b>Peace first:</b> wild ants stay at home unless you attack a nest. Your ants never attack one unless you tell them to.</li></ul><p class="do">The biggest colony after ${ROUND / 60} minutes wins. A colony is out only when its queen and all its ants are dead.</p>`;
 const warEnter = c => {
-  if (war.on) return; autosave(); sound(); if (locked()) document.exitPointerLock();
+  if (war.on) return; if (mode === 'title') kitFrom(colony()); autosave(); sound(); if (locked()) document.exitPointerLock();
   war.stash = { w: workers.splice(0), r: routes.splice(0), s: sources.map(s => ({ x: s.x, z: s.z, amt: s.amt })) };
   const join = war.known && time - war.known.t < 3 ? war.known : null;
   Object.assign(war, { on: true, me: meId(), want: c, n: 8, aim: -1, res: false, cry: 0, heard: 0, tj: 0, e: 0, r: 0, q: 0, clock: READY, id: join ? join.id : Math.random().toString(36).slice(2, 10), host: join ? join.host : meId(), born: false, last: null });
@@ -1241,7 +1358,7 @@ const warExit = () => {
   tellHost({ k: 'bye' }, true); war.bs.forEach(b => { b.on = false; b.g.visible = false; }); for (const h of war.hv) { setHive(h, false); h.own = ''; } war.on = false; war.known = null; rise = null; narrow(); hole.visible = true; regrow(); $('tags').replaceChildren(); tags.length = 0;
   workers.length = 0; workers.push(...war.stash.w); routes.length = 0; routes.push(...war.stash.r); sources.forEach((s, i) => { Object.assign(s, war.stash.s[i]); placeSource(s); }); P.paint = P.hive = null; P.inn = -1; document.body.classList.remove('war'); hudKey = '';
 };
-const carve = h => { dug = digAnim = h.dug; nestM.shape(); roof.shape(); };
+const reshape = () => { for (const o of [nestM, roof]) if (o.at !== dug) o.shape(); }, carve = h => { dug = digAnim = h.dug; reshape(); };
 const settle = () => { // wake up in my own nest
   const h = mine(); if (!h) return; teleport('nest', -1, 21, PI); P.inn = h.i; carve(h); P.kx = P.kz = 0; war.born = true; war.tp = 0;
 };
@@ -1282,7 +1399,7 @@ addEventListener('ant-net', e => {
   const { from, bytes: u } = e.detail; if (u.length < 4 || u.length > 6000) return;
   try {
     if (u[0] === 3) return absorb(from, u); const m = JSON.parse(dec.decode(u)); if (!war.on || !m || m.w !== war.id) return;
-    if (m.t === 'p') { const h = war.hv.find(h => h.on && h.own === from); if (h) { h.b.tx = num(m.x, -LAND, LAND); h.b.tz = num(m.z, -LAND, LAND); h.b.th = num(m.h, -9, 9); h.seen = 0; const inn = num(m.n, -1, 4) | 0; if (inn !== h.b.inn) place(h.b, inn, h.b.tx, h.b.tz); if (h.b.fresh || dist(h.b, { x: h.b.tx, z: h.b.tz }) > 12) { h.b.fresh = false; h.b.x = h.b.tx; h.b.z = h.b.tz; h.b.y = null; } } }
+    if (m.t === 'p') { const h = war.hv.find(h => h.on && h.own === from); if (h) { h.b.tx = num(m.x, -LAND, LAND); h.b.tz = num(m.z, -LAND, LAND); h.b.th = num(m.h, -9, 9); h.seen = 0; if (m.u !== h.ku) { h.ku = m.u; const u = String(m.u || ''); h.kit = tidyKit(Object.fromEntries(Object.keys(NOKIT).map((k, i) => [k, u[i]]))); } const inn = num(m.n, -1, 4) | 0; if (inn !== h.b.inn) place(h.b, inn, h.b.tx, h.b.tz); if (h.b.fresh || dist(h.b, { x: h.b.tx, z: h.b.tz }) > 12) { h.b.fresh = false; h.b.x = h.b.tx; h.b.z = h.b.tz; h.b.y = null; } } }
     else if (m.t === 'e') { if (m.k === 'bye' && from === war.host) war.heard = 60; const h = war.hv.find(h => h.own === from); if (m.k === 'bye' && h) h.seen = 60; if (war.host === war.me) obey(from, m); }
   } catch (err) { }
 });
@@ -1295,7 +1412,7 @@ const spawn = (h, a) => { const b = Math.random() * 7; Object.assign(a, { live: 
 const give = (id, c) => { // a player gets a hive: their own, then one the computer runs, then a new one
   c = num(c, 0, 4) | 0; let h = war.hv.find(h => h.on && h.own === id) || war.hv.find(h => h.on && !h.own && !h.out) || (OPEN.every(i => war.hv[i].on) ? war.hv.find(h => !h.own) : undefined); const other = war.hv.find(q => q.on && q.col === c && q !== h); if (other && other.own) c = h ? h.col : free();
   if (!h) { const i = OPEN.find(i => !war.hv[i].on); if (i == null) return; h = war.hv[i]; h.col = other && !other.own ? free() : c; setHive(h, true); stock(h); }
-  if (other && !other.own && other !== h) other.col = h.col === c ? free() : h.col; h.col = c; if (h.own !== id) { h.own = id; h.hp = 100; h.dead = h.c = 0; h.b.fresh = true; place(h.b, h.i, -1, 21); h.b.tx = null; } h.seen = 0;
+  if (other && !other.own && other !== h) other.col = h.col === c ? free() : h.col; h.col = c; if (h.own !== id) { h.own = id; h.kit = h.ku = null; h.hp = 100; h.dead = h.c = 0; h.b.fresh = true; place(h.b, h.i, -1, 21); h.b.tx = null; } h.seen = 0;
 };
 const fill = () => { while (war.hv.filter(h => h.on).length < 3) { const h = war.hv[OPEN.find(i => !war.hv[i].on)], c = free(); h.col = c; h.own = ''; setHive(h, true); stock(h); } };
 const newRound = () => { war.r++; war.q = 0; war.clock = READY; sources.forEach(s => { s.amt = s.max; placeSource(s); }); war.hv.forEach(h => h.on && stock(h)); war.bs.forEach((b, i) => { b.on = false; b.back = i * 3; }); fresh(); };
@@ -1314,7 +1431,7 @@ const obey = (id, m) => {
   else if (m.k === 'beast') { const b = war.bs[num(m.i, 0, war.bs.length - 1) | 0]; if (h.cool > 0 || !b.on || me.inn >= 0 || dist(me, b) > 9) return; h.cool = .2; hurtBeast(b, (8 + jaws(h, 8)) / 2, h); }
   else if (m.k === 'grab') { const v = war.hv[num(m.h, 0, 4) | 0]; if (!h.c && v !== h && v.on && v.brood > 0 && me.inn === v.i && dist(me, BP) < 12) { v.brood--; h.c = 1; h.from = v.i; } }
   else if (m.k === 'food') { const s = sources[num(m.i, 0, sources.length - 1) | 0]; if (!h.c && me.inn < 0 && s.amt >= 1 && dist(me, s) < s.r + 6) { s.amt--; placeSource(s); h.c = 3; } }
-  else if (m.k === 'dig') { dug = h.dug; if (!h.c && me.inn === h.i && (h.dug < 1 || h.wall < DIG) && dist(me, digEnd()) < 8) { h.dug = min(1, h.dug + 1 / DIG); h.c = 5; } }
+  else if (m.k === 'dig') { dug = h.dug; if (!h.c && me.inn === h.i && (h.dug < 1 || h.wall < DIG) && dist(me, digEnd()) < 8) { h.dug = min(1, h.dug + pellet(h)); h.c = 5; } }
   else if (m.k === 'drop') { if (h.c === 5 && me.inn < 0 && dist(me, h) < 14) { h.c = 0; h.wall = min(DIG, h.wall + 1); } }
   else if (m.k === 'crumb') { const v = war.hv[num(m.h, 0, 4) | 0], i = num(m.i, 0, CRUMBS - 1) | 0; if (!h.c && me.inn < 0 && v.on && v.crumb[i] <= 0 && dist(me, crumbAt(v, i)) < 7) { v.crumb[i] = 13; h.c = 2; } }
 };
@@ -1322,7 +1439,7 @@ const count = h => { h.fol = h.raid = 0; for (const a of h.ants) if (a.live) { i
 const hurtAnt = (v, a, k, by) => { a.hp -= armour(v, k); a.foe = null; a.look = 0; if (a.hp > 0) return; giveBack(a); a.live = false; by.kill++; v.lost++; puff(a, v); };
 const hurtLeader = (v, k, by) => { v.hp -= (k + armour(v, k)) / 2; if (v.hp > 0) return; v.hp = 0; v.dead = 5; by.kill++; v.lost++; giveBack(v); v.ants.forEach(a => { if (a.o === 1) a.o = 0; }); };
 const hurtQueen = (v, k, by) => { v.qhp = max(0, v.qhp - k); if (!v.qhp) { by.kill++; v.grow = v.lay = 0; } };
-const store = (h, q) => { if (q.c === 5) return; if (q.c === 1) { h.brood++; if (q === h) h.haul++; } else feed(h, q.c === 3 ? 3 : 1); q.c = 0; };
+const store = (h, q) => { if (q.c === 5) return; if (q.c === 1) { h.brood++; if (q === h) h.haul++; } else feed(h, (q.c === 3 ? 3 : 1) + (q === h ? kitOf(h).carry : 0)); q.c = 0; };
 const enemyNear = (h, a, r) => { let best = null, d = r; for (const v of war.hv) if (v.on && v !== h) { for (const b of v.ants) if (b.live && b.inn === a.inn) { const q = dist(a, b); if (q < d) { d = q; best = { v, a: b }; } } if (v.own && !v.out && !(v.dead > 0) && bodyOf(v).inn === a.inn) { const q = dist(a, bodyOf(v)); if (q < d) { d = q; best = { v, a: null }; } } } return best; };
 const inNest = i => { if (i >= 0) dug = war.hv[i].dug; }; // every nest is dug out as far as its own ants got
 const nav = (a, x, z, inn, dt) => { // the next step of the way there: through tunnels, out of one door and in at another
@@ -1359,7 +1476,7 @@ const antMind = (h, a, dt) => {
   else if (h.eggs > 0 && war.q === 1 && (a.k % 3 === 0 && a.k % 9 || inside && h.eggs > 2)) { // nurses carry the queen's eggs to the nursery
     x = EGGS.x; z = EGGS.z; inn = h.i; sp = 7; near = 1.2; if (inside && dist(a, EGGS) < 2.6) { h.eggs--; a.c = 4; a.bite = .25; }
   } else if (h.own && a.k % 5 === 1 && war.q === 1 && (h.dug < 1 ? h.n >= spaceOf(h) - 3 : h.wall < DIG)) { // it is getting crowded: dig
-    dug = h.dug; const e = digEnd(); x = e.x; z = e.z; inn = h.i; sp = 7; near = 1.5; if (inside && dist(a, e) < 3.6 && a.cd < 0) { a.cd = 2; a.bite = .25; h.dug = min(1, h.dug + 1 / DIG); a.c = 5; inNest(a.inn); }
+    dug = h.dug; const e = digEnd(); x = e.x; z = e.z; inn = h.i; sp = 7; near = 1.5; if (inside && dist(a, e) < 3.6 && a.cd < 0) { a.cd = 2; a.bite = .25; h.dug = min(1, h.dug + pellet(h)); a.c = 5; inNest(a.inn); }
   } else if (a.k % 3 && war.q === 1 && h.food < 20 && h.crumb.some(c => c <= 0)) { // two in three bring in the food around the nest; the rest stay below with the queen
     let i = a.k % CRUMBS; while (h.crumb[i] > 0) i = (i + 1) % CRUMBS; const s = crumbAt(h, i); x = s.x; z = s.z; sp = 7; near = 1.2; if (a.inn < 0 && dist(a, s) < 2) { h.crumb[i] = 13; a.c = 2; a.bite = .25; }
   } else if (a.k % 9 === 0) { const b = a.k + sin(time * .13 + a.k) * 1.5, d = 5.5 + a.k % 4; x = h.x + cos(b) * d; z = h.z + sin(b) * d; sp = 5; } // a few guards at the door
@@ -1409,7 +1526,7 @@ const tickHost = dt => {
     for (let i = 0; i < CRUMBS; i++) if (h.crumb[i] > 0) h.crumb[i] -= dt;
     if (h.qhp > 0) h.qhp = min(QUEEN, h.qhp + dt * 1.5);
     if (war.q === 1 && h.qhp > 0) { // food feeds the queen, she lays eggs, nurses carry them to the nursery, and fed larvae grow into ants. The more ants stay home, the faster it goes
-      const home = h.ants.filter(a => a.live && a.o === 0).length, care = min(2, .4 + home * .1) * (h.own ? 1 : WILD.grow), bed = liveOf(h) < spaceOf(h) && h.ants.find(a => !a.live);
+      const home = h.ants.filter(a => a.live && a.o === 0).length, care = min(2, .4 + home * .1) * (h.own ? 1 + .08 * kitOf(h).crop : WILD.grow * diff('grow')), bed = liveOf(h) < spaceOf(h) && h.ants.find(a => !a.live);
       if (h.eggs < 6 && h.brood < (h.own ? 16 : WILD.brood) && (h.lay += dt * care * (h.food > 0 ? 1 : .35)) > 5) { h.lay = 0; h.eggs++; if (h.food > 0) h.food--; }
       if (h.eggs && !home && (h.old += dt) > 14) { h.old = 0; h.eggs--; h.brood++; } // with nobody to carry them, eggs hatch slowly where they lie
       if (bed && h.brood > 0 && (h.food > 0 || liveOf(h) < 3)) { if ((h.grow += dt * (h.food > 0 ? care : .35)) > 3.5) { h.grow = 0; if (h.food > 0) h.food--; h.brood--; spawn(h, bed); } } else h.grow = 0;
@@ -1471,7 +1588,7 @@ const tickWar = dt => {
   const id = meId(); if (id !== war.me) { const h = mine(); if (h) h.own = id; if (war.host === war.me) war.host = id; war.me = id; } // joined or left the voice party half way through
   war.heard += dt; const host = war.host === war.me; let m = mine(); const dug0 = dug;
   if (!m && !host && (war.tj -= dt) < 0) { war.tj = 1; post({ t: 'e', w: war.id, k: 'join', c: war.want }, true, war.host); }
-  if ((war.tp -= dt) < 0 && m) { war.tp = .08; post({ t: 'p', w: war.id, x: +P.x.toFixed(2), z: +P.z.toFixed(2), h: +wrap(P.h).toFixed(2), n: P.inn }, false); }
+  if ((war.tp -= dt) < 0 && m) { war.tp = .08; post({ t: 'p', w: war.id, x: +P.x.toFixed(2), z: +P.z.toFixed(2), h: +wrap(P.h).toFixed(2), n: P.inn, u: Object.values(kit).join('') }, false); }
   if (host) { tickHost(dt); dug = dug0; if ((war.ts -= dt) < 0) { war.ts = .05; post(snapshot(), false); } }
   else { // glide towards what the host last said
     war.clock = max(0, war.clock - dt); const k = 1 - exp(-11 * dt); for (const h of war.hv) if (h.on) { h.dead = max(0, h.dead - dt); for (const a of h.ants) if (a.live) glide(a, k, dt); if (h.own !== war.me) h.seen += dt; }
@@ -1590,14 +1707,15 @@ const openPick = () => {
   pickBack = document.activeElement; const live = warNow(), used = war.on ? war.hv.filter(h => h.on).map(h => [h.col, h.own]) : live ? war.known.cols : [], m = mine();
   $('wh').textContent = war.on ? 'Change your colour' : live ? 'Join the war' : 'Colony war'; $('wtext').textContent = 'Your colour is painted on the back of every ant in your colony. Choose one.';
   $('wcols').replaceChildren(...PAINT.map((p, i) => { const u = used.find(q => q[0] === i && q[1] && q[1] !== (war.on ? war.me : '')), b = document.createElement('button'), s = span('sw'); s.style.background = p.h; b.append(s, span('', p.n), span('by', u ? (party() && party().name(u[1])) || 'Taken' : war.on && m && m.col === i ? 'Yours' : '')); b.disabled = !!u; b.onfocus = b.onpointerenter = () => { if (mode === 'title') P.paint = p.c; }; b.onclick = () => { shutPick(); if (war.on) { tellHost({ k: 'join', c: i }); if (mode === 'card' && !war.res) { shut(); resume(); } } else warEnter(i); }; return b; }));
+  if (mode === 'title' && !live) setTimeout(() => { if (mode === 'title' && !war.on) { dug = digAnim = 0; reshape(); } }, 60); // a new colony starts without the extra room
   $('wwrap').hidden = false; const f = $('wcols').querySelector('button:not(:disabled)'); if (f && !document.body.classList.contains('touch')) f.focus();
 };
 const shutPick = () => { $('wwrap').hidden = true; if (!war.on) P.paint = null; if (pickBack && pickBack.isConnected) pickBack.focus({ preventScroll: true }); };
-$('wback').onclick = shutPick; $('gowar').onclick = openPick; addEventListener('ant-war', () => { if (war.on) return; if (mode === 'play') pause(); openPick(); });
+$('wback').onclick = shutPick; $('gowar').onclick = openPick; addEventListener('ant-war', () => { if (war.on) return; filmEnd(); if (mode === 'play') pause(); openPick(); });
 addEventListener('keydown', e => { if ($('wwrap').hidden) return; if (e.code === 'Escape') { shutPick(); e.stopPropagation(); } if (e.code === 'Tab') { const f = [...$('wcard').querySelectorAll('button:not(:disabled)')], a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
 const warInvite = () => { // checked every frame while you are not in the war
   const live = !!warNow(), t = live ? `Join ${(party() && party().name(war.known.host)) || 'your friend'}’s war` : 'Colony war'; if ($('gowar').textContent !== t) $('gowar').textContent = t;
-  if (!live || !war.ask || mode === 'wait' || mode === 'card') return; war.ask = false;
+  if (!live || !war.ask || mode === 'wait' || mode === 'card' || mode === 'film') return; war.ask = false;
   if (mode === 'title') { if ($('wwrap').hidden) dispatchEvent(new CustomEvent('ant-note', { detail: 'A colony war has started. Press “' + t + '”.' })); return; }
   const who = esc((party() && party().name(war.known.host)) || 'A friend');
   card(`<h2 id="ch">${who} started a colony war</h2><p>Everyone gets a nest and a colour. Build up your nest and explore the garden together. Your own colony is saved and will wait for you.</p>`, [['Join the war', () => { pause(); openPick(); }], ['Not now', () => { }]]);
@@ -1697,10 +1815,25 @@ const openKeys = () => {
 const shutKeys = () => { $('kwrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : keysBack; if (b && b.isConnected) b.focus({ preventScroll: true }); };
 $('kpad').onchange = keyTable; $('kback').onclick = shutKeys; $('gokeys').onclick = openKeys;
 addEventListener('keydown', e => { if ($('kwrap').hidden) return; if (e.code === 'Escape') { shutKeys(); e.stopPropagation(); } if (e.code === 'Tab') { e.preventDefault(); (document.activeElement === $('kback') ? $('kpad') : $('kback')).focus(); } }, true);
+/* the chapter list */
+const chs = { open: -1, back: null };
+const drawCh = () => {
+  $('csum').textContent = `${sumStars()} of ${FREE * 3} stars. Choose a chapter to see its goals. Your colony and its improvements come with you.`; $('chard').value = set.hard; for (const o of $('chard').options) o.defaultSelected = o.selected; const box = $('clist'); box.replaceChildren(); $('cfilm').hidden = !won.film || mode !== 'title';
+  CH.slice(0, FREE + 1).forEach((c, i) => {
+    const h = document.createElement('h3'), b = document.createElement('button'), d = document.createElement('div'), on = chs.open === i; b.className = 'jhead'; b.id = 'cb' + i; b.setAttribute('aria-expanded', on); b.setAttribute('aria-controls', 'cd' + i); b.innerHTML = `<span>${c.n}<small>${c.day}</small></span>${i < FREE ? starRow(i) : ''}`; b.onclick = () => { chs.open = on ? -1 : i; drawCh(); $('cb' + i).focus({ preventScroll: true }); $('cd' + i).scrollIntoView({ block: 'nearest' }); };
+    d.id = 'cd' + i; d.className = 'jbody'; d.hidden = !on; if (on) { const s = starsOf(i), w = won[i]; d.innerHTML = i < FREE ? `<ul class="goals">${goalsOf(i).map((t, k) => `<li class="${s[k] ? 'on' : ''}"><span class="stars" aria-hidden="true">${s[k] ? '★' : '<i>★</i>'}</span><span>${t}${s[k] ? '<small>Done</small>' : ''}</span></li>`).join('')}</ul>${w ? `<p>Finished on ${LEVELS[w.hard]}${w.t ? `. Best time ${clockOf(w.t)}` : ''}.</p>` : ''}` : '<p>Free play. Grow the colony to 60 ants to see its year go by.</p>'; const r = document.createElement('div'), p = document.createElement('button'); r.className = 'row'; p.textContent = 'Play ' + c.n.toLowerCase(); p.onclick = () => playCh(i); r.append(p); d.append(r); }
+    h.append(b); box.append(h, d);
+  });
+};
+const openCh = () => { chs.back = document.activeElement; chs.open = mode === 'title' ? -1 : min(ch, FREE); drawCh(); $('cwrap').hidden = false; $('cwrap').scrollTop = 0; const b = chs.open >= 0 && $('cb' + chs.open); (b || $('cback')).focus({ preventScroll: true }); if (b) b.scrollIntoView({ block: 'center' }); };
+const shutCh = () => { $('cwrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : chs.back; if (b && b.isConnected) b.focus({ preventScroll: true }); };
+const playCh = n => { $('cwrap').hidden = true; if (mode !== 'title') { shut(); begin(n); return; } const old = colony(); start(n, old ? { ...old, ch: n, prog: 0, run: null } : null); };
+$('cback').onclick = shutCh; $('goch').onclick = openCh; $('chard').onchange = e => { setHard(+e.target.value); drawCh(); }; $('cfilm').onclick = () => { const o = colony(); film.back = { k: o ? JSON.stringify(o) : null }; playCh(FREE); shut(); seasons(); };
+addEventListener('keydown', e => { if ($('cwrap').hidden) return; if (e.code === 'Escape') { shutCh(); e.stopPropagation(); } if (e.code === 'Tab') { const f = [...$('ccard').querySelectorAll('button,select')].filter(b => b.offsetParent), a = f[0], z = f[f.length - 1]; if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
 /* the settings screen */
 let setBack = null;
 const drawSet = () => {
-  $('svol').value = Math.round(set.vol * 100); $('svolt').textContent = set.vol ? Math.round(set.vol * 100) + '%' : 'Off'; $('smus').value = Math.round(set.mus * 100); $('smust').textContent = set.mus ? Math.round(set.mus * 100) + '%' : 'Off'; $('slook').value = Math.round(set.look * 100); $('slookt').textContent = Math.round(set.look * 100) + '%'; $('sinv').checked = set.inv; $('srate').checked = rateOn;
+  $('svol').value = Math.round(set.vol * 100); $('svolt').textContent = set.vol ? Math.round(set.vol * 100) + '%' : 'Off'; $('smus').value = Math.round(set.mus * 100); $('smust').textContent = set.mus ? Math.round(set.mus * 100) + '%' : 'Off'; $('slook').value = Math.round(set.look * 100); $('slookt').textContent = Math.round(set.look * 100) + '%'; $('sinv').checked = set.inv; $('shard').value = set.hard; for (const o of $('shard').options) o.defaultSelected = o.selected; $('srate').checked = rateOn;
   $('sgfxl').hidden = !HDR; $('sgfx').options[0].textContent = gfxAuto ? `Automatic (now ${GFX[gfx].toLowerCase()})` : 'Automatic'; $('sgfx').value = gfxAuto ? 'auto' : gfx; for (const o of $('sgfx').options) o.defaultSelected = o.selected;
 };
 const keepSet = () => { try { localStorage.setItem('ant-set', JSON.stringify(set)); } catch (e) { } drawSet(); };
@@ -1708,9 +1841,9 @@ const openSet = () => { setBack = document.activeElement; drawSet(); $('swrap').
 const shutSet = () => { $('swrap').hidden = true; const b = mode === 'card' ? $('card').querySelector('.row:last-child button') : setBack; if (b && b.isConnected) b.focus({ preventScroll: true }); };
 $('svol').oninput = e => { set.vol = e.target.value / 100; setVol(); keepSet(); }; $('svol').onchange = () => sfx.pick(); $('smus').oninput = e => { set.mus = e.target.value / 100; keepSet(); }; $('slook').oninput = e => { set.look = e.target.value / 100; keepSet(); }; $('sinv').onchange = e => { set.inv = e.target.checked; keepSet(); };
 $('srate').onchange = e => showRate(e.target.checked); $('sgfx').onchange = e => { const v = e.target.value; if (v === 'auto') { gfxAuto = true; try { localStorage.removeItem('ant-gfx'); } catch (e) { } setGfx(GFX0); } else setGfx(+v, true); drawSet(); };
-$('sback').onclick = shutSet; $('goset').onclick = openSet;
+$('shard').onchange = e => { setHard(+e.target.value); drawSet(); }; $('sback').onclick = shutSet; $('goset').onclick = openSet;
 addEventListener('keydown', e => { if ($('swrap').hidden) return; if (e.code === 'Escape') { shutSet(); e.stopPropagation(); } if (e.code === 'Tab') { const a = $('svol'), z = $('sback'); if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } } }, true);
-const padCard = () => !$('jwrap').hidden ? $('jcard') : !$('swrap').hidden ? $('scard') : !$('kwrap').hidden ? $('kcard') : !$('wwrap').hidden ? $('wcard') : !$('pwrap').hidden ? $('pcard') : !$('wrap').hidden ? $('card') : !$('title').hidden ? $('title') : null;
+const padCard = () => film.on ? $('film') : !$('cwrap').hidden ? $('ccard') : !$('jwrap').hidden ? $('jcard') : !$('swrap').hidden ? $('scard') : !$('kwrap').hidden ? $('kcard') : !$('wwrap').hidden ? $('wcard') : !$('pwrap').hidden ? $('pcard') : !$('wrap').hidden ? $('card') : !$('title').hidden ? $('title') : null;
 const padMove = (box, d, side) => {
   const f = [...box.querySelectorAll('button,select,input')].filter(e => !e.disabled && e.offsetParent), i = f.indexOf(document.activeElement), e = f[i];
   if (side && e && e.tagName === 'SELECT') { e.selectedIndex = clamp(e.selectedIndex + d, 0, e.options.length - 1); if (e.id === 'kpad') keyTable(); if (e.id === 'sgfx') e.onchange({ target: e }); return; } // others are chosen with the main button
@@ -1736,8 +1869,8 @@ const padPoll = dt => {
   if (box) {
     const h = dx || (abs(lx) > .6 && abs(lx) > abs(ly) ? Math.sign(lx) : 0), v = dy || (abs(ly) > .6 && abs(ly) >= abs(lx) ? Math.sign(ly) : 0), d = v || h, key = v ? v * 2 : h;
     if (key !== pad.dir) { pad.dir = key; pad.t = .4; if (d) padMove(box, d, !v); } else if (d && (pad.t -= dt) < 0) { pad.t = .14; padMove(box, d, !v); }
-    if ((box === $('kcard') || box === $('scard') || box === $('jcard')) && ry) box.parentNode.scrollTop += ry * 900 * dt; if (hit(0)) padPress(box);
-    else if (hit(1) || hit(9)) { if (box === $('jcard')) shutJr(); else if (box === $('scard')) shutSet(); else if (box === $('kcard')) shutKeys(); else if (box === $('wcard')) shutPick(); else if (box === $('pcard')) [$('pback'), $('pback2')].find(b => b.offsetParent).click(); else if (box === $('card') && ($('jump') || war.on && !war.res)) box.querySelector('.row:last-child button').click(); else if (hit(9)) padPress(box); }
+    if ((box === $('kcard') || box === $('scard') || box === $('jcard') || box === $('ccard')) && ry) box.parentNode.scrollTop += ry * 900 * dt; if (hit(0)) padPress(box);
+    else if (hit(1) || hit(9)) { if (box === $('film')) filmEnd(); else if (box === $('ccard')) shutCh(); else if (box === $('jcard')) shutJr(); else if (box === $('scard')) shutSet(); else if (box === $('kcard')) shutKeys(); else if (box === $('wcard')) shutPick(); else if (box === $('pcard')) [$('pback'), $('pback2')].find(b => b.offsetParent).click(); else if (box === $('card') && (resting || war.on && !war.res)) box.querySelector('.row:last-child button').click(); else if (hit(9)) padPress(box); }
   } else {
     pad.dir = 0; pad.x = clamp(lx + (war.on ? 0 : dx), -1, 1); pad.y = clamp(-ly - (war.on ? 0 : dy), -1, 1); if (war.on) { if (hit(12)) squad(war.n + 1); if (hit(13)) squad(war.n - 1); if (hit(1)) attack(); if (hit(2)) follow(); if (hit(14) || hit(15)) nextAim(); } pad.run = down(7) || down(6);
     if (rx || ry) { const c = v => v * (.35 + .65 * abs(v)); camY -= c(rx) * 3.1 * dt * set.look; if (fps) eyeP = clamp(eyeP - c(ry) * 2.2 * dt * tilt(), -1.2, 1.3); else camP += c(ry) * 1.5 * dt * tilt(); dragT = 1.6; }
@@ -1752,13 +1885,13 @@ const cross = zone => {
   if (zone === 'nest' && P.carry === 'food' && laid.src && laid.length > 4) {
     let r = routes.find(r => r.src === laid.src); if (!r) routes.push(r = { src: laid.src }); r.pts = laid; r.s = max(r.s || 0, .55); laid = []; let n = 0; for (const w of workers) if (n < 5 && !w.route && !w.carry && w.st !== 'fight' && w.st !== 'stay') { n++; forage(w, r); } if (ch === 3 && !r.told) { r.told = 1; say('Your trail is laid. Nestmates will follow it back to the food.', 5); }
   }
-  P.zone = zone; const g = zone === 'top' ? goal() : null, ga = g && g.zone === 'top' ? atan2(g.x, g.z) : 0, gd = zone === 'top' ? 6 : 3; teleport(zone, sin(ga) * gd, cos(ga) * gd, ga); beep(180, .3, 'sine', .08, zone === 'top' ? 380 : 90);
+  P.zone = zone; const g = zone === 'top' ? goal() : null, ga = g && g.zone === 'top' ? atan2(g.x, g.z) : 0, gd = zone === 'top' ? 6 : 3; teleport(zone, sin(ga) * gd, cos(ga) * gd, ga); P.lock = false; guideT = 0; guide = []; beep(180, .3, 'sine', .08, zone === 'top' ? 380 : 90);
   let i = 0; for (const a of alates) if (a.st === 'follow') { a.zone = zone; a.x = sin(ga) * (gd - 2.4 - i * .2) + rr(-.5, .5); a.z = cos(ga) * (gd - 2.4 - i * .2) + rr(-.5, .5); a.y = null; i++; }
   for (const w of workers) if (w.st === 'squad') { const b = ga + PI + rr(-1, 1), d = rr(3, 7); w.zone = zone; w.x = zone === 'top' ? sin(b) * d : rr(-1.5, 1.5); w.z = zone === 'top' ? cos(b) * d : rr(1, 9); w.y = null; }
 };
 const tickWeather = dt => { // the part of the weather that can touch you
   const top = P.zone === 'top';
-  if (ch === WINTER && top && mode === 'play') { P.energy -= dt * 2.2; if (!wx.told) { wx.told = true; say('It is bitterly cold. Go below to eat before your energy runs out.', 5); } }
+  if (ch === WINTER && top && mode === 'play') { P.energy -= dt * 2.2 * diff('tire') * (1 - .2 * kit.crop); if (!wx.told) { wx.told = true; say('It is bitterly cold. Go below to eat before your energy runs out.', 5); } }
   if (ch === FLOOD && top && mode === 'play') {
     if ((wx.next -= dt) < 0) {
       wx.next = rr(.3, .6); const lead = Math.random() < .33, a = Math.random() * 7, d = lead ? rr(0, 4.5) : rr(4, 16), x = P.x + (lead ? sin(P.h) * P.amp * 9 : 0) + cos(a) * d, z = P.z + (lead ? cos(P.h) * P.amp * 9 : 0) + sin(a) * d;
@@ -1768,7 +1901,7 @@ const tickWeather = dt => { // the part of the weather that can touch you
   }
   for (const q of wx.drops) {
     const was = q.t; q.t += dt; if (was >= FALL || q.t < FALL || !top) continue; const d = dist(P, q); sfx.splash(clamp(.09 - d * .005, .01, .08), q);
-    if (d < 1.9 && mode === 'play') { P.energy -= 9; hurt = .7; sfx.hurt(); rumble(180, .7); const k = 15 / (d || 1); P.kx = (P.x - q.x) * k; P.kz = (P.z - q.z) * k; say('Splat! Keep off the pale rings.'); }
+    if (d < 1.9 && mode === 'play') { harm(9); hurt = .7; sfx.hurt(); rumble(180, .7); const k = 15 / (d || 1); P.kx = (P.x - q.x) * k; P.kz = (P.z - q.z) * k; say('Splat! Keep off the pale rings.'); }
   }
   wx.drops = wx.drops.filter(q => q.t < FALL + .5);
 };
@@ -1776,13 +1909,14 @@ const FALL = 1.15, sodden = () => ch === FLOOD && P.zone === 'nest' && wx.lvl - 
 const tick = dt => {
   time += dt; const play = mode === 'play' || mode === 'wait'; if (war.on) tickWar(dt);
   if (mode === 'card') return;
-  if (mode === 'wait' && (waitT -= dt) < 0) { mode = 'play'; begin(ch + 1); return; }
+  if (mode === 'film') filmTick(dt); if (mode === 'wait' && (waitT -= dt) < 0) { mode = 'play'; finishRun(ch); report(); return; }
+  if (mode === 'play' && !war.on) { run.t += dt; run.low = min(run.low, P.energy); run.hard = min(run.hard, set.hard); }
   if (play) {
     let ix = stick.x + pad.x + (keys.has('r') ? 1 : 0) - (keys.has('l') ? 1 : 0), iy = stick.y + pad.y + (keys.has('u') ? 1 : 0) - (keys.has('d') ? 1 : 0); const l = hypot(ix, iy); let v = 0; const w = war.on && mine();
     if (l > .12 && !(w && w.dead > 0)) { // when your colony is out you can still walk about and watch
      
-      const want = camY + atan2(-ix, iy), run = (keys.has('run') || pad.run || (stick.x || stick.y) && l > .95) && !(w && w.c === 1); if (!fps) P.h += clamp(wrap(want - P.h), -9 * dt, 9 * dt);
-      v = (run ? 13.5 : 8.8) * min(1, l) * (ch === 7 ? .72 : 1) * (P.carry ? .92 : 1) * (P.energy < 12 ? .7 : 1) * (w && mine() ? pace(mine(), true) : 1) * (sodden() ? .8 : 1) * (sl.goo > 0 ? .45 : 1); if (!w) P.energy -= dt * (run ? .75 : .3);
+      const want = camY + atan2(-ix, iy), fast = (keys.has('run') || pad.run || (stick.x || stick.y) && l > .95) && !(w && w.c === 1); if (!fps) P.h += clamp(wrap(want - P.h), -9 * dt, 9 * dt);
+      v = (fast ? 13.5 : 8.8) * min(1, l) * (ch === 7 ? .72 : 1) * (P.carry ? .92 : 1) * (P.energy < 12 ? .7 : 1) * (w && mine() ? pace(mine(), true) : 1) * (sodden() ? .8 : 1) * (sl.goo > 0 ? .45 : 1) * (w ? 1 : (1 + .07 * kit.legs) * (P.carry === 'soil' ? 1 + .15 * kit.dig : 1)); if (!w) P.energy -= dt * (fast ? .75 : .3) * diff('tire') * (1 - .2 * kit.crop);
       const go = fps ? want : P.h; P.x += sin(go) * v * dt; P.z += cos(go) * v * dt; stats.far += v * dt; if (!fps && dragT <= 0) camY += sin(wrap(P.h - camY)) * 1.5 * dt;
     }
     if (fps) { P.h = camY; for (const w of workers) if (w.zone === P.zone) out(w, P.x, P.z, 2); if (P.zone === 'top') { if (spider.on) out(P, spider.x, spider.z, 5); for (const b of birds) if (b.on && !b.fly) out(P, b.x, b.z, 3.4); } }
@@ -1824,9 +1958,9 @@ const bounce = C('#b98a52'), camPos = V(0, -999, 0), camAt = V(), nestFog = C('#
 const draw = dt => {
   const zone = P.zone, topside = zone === 'top', t = time; uT.value = calm ? 0 : t;
   uF.value = fps && mode !== 'title' ? 0 : 1; roof.visible = fps; top3.visible = topside; nest3.visible = !topside;
-  const p = PAL[ch], k = min(1, dt * .8); palNow.a.lerp(C(p[0]), k); palNow.b.lerp(C(p[1]), k); palNow.s.lerp(C(p[2]), k); palNow.i = lerp(palNow.i, p[3], k); palNow.e = lerp(palNow.e, p[4], k); palNow.g = lerp(palNow.g, p[5], k);
+  { const p = skyNow(), k = min(1, dt * .8), n = p.n; palNow.a.lerp(p.a, k); palNow.b.lerp(p.b, k); palNow.s.lerp(p.s, k); palNow.i = lerp(palNow.i, n[0], k); if (p.u > 0 && n[0] < .7 && abs(n[2] - palNow.g) > .9) { palNow.g = n[2]; palNow.e = n[1]; palNow.i = min(palNow.i, .1); } palNow.e = lerp(palNow.e, n[1], k); palNow.g = lerp(palNow.g, n[2], k); palNow.n = lerp(palNow.n, n[3], k); } // the sun hands over to the moon while neither gives much light
   { // ease the weather in and out
-    const on = mode !== 'title' && mode !== 'wait', q = min(1, dt * .9); wx.rain = lerp(wx.rain, ch === FLOOD && on ? 1 : 0, q); wx.snow = lerp(wx.snow, ch === WINTER && mode !== 'title' ? 1 : 0, q); wx.cover = lerp(wx.cover, ch === WINTER && mode !== 'title' ? .55 + min(prog, 9) * .05 : 0, q);
+    const on = mode !== 'title' && mode !== 'wait', q = min(1, dt * .9); wx.rain = lerp(wx.rain, ch === FLOOD && on ? 1 : 0, q); wx.snow = lerp(wx.snow, ch === WINTER && mode !== 'title' || film.on && film.i === 3 ? 1 : 0, q); wx.cover = lerp(wx.cover, ch === WINTER && mode !== 'title' ? .55 + min(prog, 9) * .05 : film.on && film.i === 3 ? .95 : 0, q); if (film.on || KIT[0].m.color.b < .999) KIT[0].m.color.lerp(film.on && film.i === 2 ? COL.autumn : COL.white, q);
     uW.value.set(wx.rain, wx.cover); skyT.value += dt; skyC.value.copy(cam.position); rain3.count = floor(rain3.full * (wx.rain < .02 ? 0 : wx.rain)); snow3.count = floor(snow3.full * (wx.snow < .02 ? 0 : wx.snow));
     wx.lvl = lerp(wx.lvl, ch !== FLOOD || mode === 'title' ? -1.2 : prog < 3 ? -.25 + prog * .12 : prog < 6 ? .55 : prog < 7 ? .5 : prog < 8 ? .2 : -1.2, min(1, dt * .5)); flood3.visible = wx.lvl > -.9; flood3.position.y = wx.lvl + (calm ? 0 : sin(t * 1.1) * .03);
     wx.flash = max(0, wx.flash - dt * 2.2); ray.visible = !(ch === WINTER && prog >= 9);
@@ -1835,9 +1969,9 @@ const draw = dt => {
   sunD.set(cos(palNow.g) * cos(palNow.e), sin(palNow.e), sin(palNow.g) * cos(palNow.e)).normalize();
   uS.value.copy(sunD); sun.color.copy(palNow.s); sun.intensity = topside ? palNow.i : 0; { const px = 92 / 2048, sx = v1.set(sunD.z, 0, -sunD.x).normalize(), sy = v2.crossVectors(sunD, sx), a = P.x * sx.x + P.z * sx.z, b = P.x * sy.x + P.z * sy.z; sun.target.position.set(P.x, 0, P.z).addScaledVector(sx, Math.round(a / px) * px - a).addScaledVector(sy, Math.round(b / px) * px - b); sun.position.copy(sun.target.position).addScaledVector(sunD, 110); } // move the shadow map in whole texels, so edges do not shimmer
   sun.castShadow = shadows;
-  skyLight(); scene.environment = topside ? envTop : envNest; hemi.intensity = topside ? .95 + wx.flash * wx.flash * 1.6 : .5; hemi.color.copy(topside ? palNow.a : COL.pale); hemi.groundColor.copy(topside ? bounce : soilB);
+  skyLight(); scene.environment = topside ? envTop : envNest; hemi.intensity = topside ? .95 + palNow.n * 3.4 + wx.flash * wx.flash * 1.6 : .5; hemi.color.copy(topside ? palNow.a : COL.pale); hemi.groundColor.copy(topside ? bounce : soilB); if (topside && palNow.n > .01) hemi.groundColor.lerp(COL.moon, palNow.n * .7);
   scene.fog.color.copy(topside ? palNow.b : nestFog); if (gfx) unScreen(scene.fog.color); scene.fog.near = topside ? 26 : 26; scene.fog.far = topside ? 165 - 55 * max(wx.rain, wx.snow) : 78;
-  const su = sky.material.uniforms; su.a.value.copy(palNow.a); su.b.value.copy(palNow.b); su.s.value.copy(palNow.s); su.d.value.copy(sunD);
+  const su = sky.material.uniforms; su.a.value.copy(palNow.a); su.b.value.copy(palNow.b); su.s.value.copy(palNow.s); su.d.value.copy(sunD); su.n.value = palNow.n;
   const fl = 1 + sin(t * 1.7) * .05, L = [[P.x, 6, P.z, 1.5], ch === SLUG ? [31, 7, 54, 1.8] : [22, 7, 23, 1.7], [0, 7, 53, 1.7], [-21, 7, 13, 1.3], [0, 7, 0, 1.5]]; lamps.forEach((l, i) => { l.position.set(L[i][0], fps ? min(L[i][1], i ? 4.6 : 2.6) : L[i][1], L[i][2]); l.intensity = topside ? 0 : L[i][3] * fl; });
   if (mode === 'title') { lamps[0].position.set(P.x + 3.5, topY(P.x, P.z) + 4, P.z + 4); lamps[0].intensity = 2.6; }
 
@@ -1892,6 +2026,9 @@ const draw = dt => {
     const a = .55 + (calm ? 0 : sin(t * .15) * .22), wide = cam.aspect > 1, y = topY(P.x, P.z), k = wide ? 1.7 : 0, D = wide ? 5.6 : 7.5;
     cam.position.set(P.x + sin(a) * D, 0, P.z + cos(a) * D); cam.position.y = max(topY(cam.position.x, cam.position.z) + .9, y + (wide ? 2.1 : 2.5)); camAt.set(P.x - cos(a) * k, y + (wide ? .75 : -.6), P.z + sin(a) * k);
   }
+  else if (film.on) { // a slow turn round the nest door
+    const a = .6 + (calm ? film.i * .5 : film.t * .07), D = 23; cam.position.set(sin(a) * D, 0, cos(a) * D); cam.position.y = topY(cam.position.x, cam.position.z) + 7.5; camAt.set(0, 2.2, 0); if (cam.fov !== 52) { cam.fov = 52; cam.updateProjectionMatrix(); }
+  }
   else if (fps) {
     const y = P.y || 0, bob = calm ? 0 : sin(P.ph) * .035 * P.amp, lunge = P.bite > 0 ? sin(P.bite / .25 * PI) * .3 : 0; eyeY = abs(eyeY - y) > 4 ? y : lerp(eyeY, y, 1 - exp(-14 * dt));
     cam.position.set(P.x + sin(camY) * (.35 + lunge), eyeY + 1.42 + bob, P.z + cos(camY) * (.35 + lunge)); if (hurt > 0 && !calm) cam.position.y += sin(time * 70) * hurt * .12;
@@ -1905,7 +2042,7 @@ const draw = dt => {
   }
   cam.lookAt(camAt); sky.position.copy(cam.position); $('hurt').style.opacity = max(hurt, mode === 'play' && P.energy < 35 && P.energy > 0 ? .38 + (calm ? 0 : sin(t * 5) * .16) : 0); $('frost').style.opacity = ch === WINTER && topside && mode !== 'title' ? clamp(1.05 - P.energy / 100, .15, 1) : 0;
   if (hum) hum.f.frequency.value = topside ? 900 : 160; mix(dt);
-  if (war.on) { warTags(); warMap(); trim(); } if (mode !== 'title') hud(); reflect(); finish(dt);
+  if (war.on) { warTags(); warMap(); trim(); } if (mode !== 'title' && !film.on) hud(); reflect(); finish(dt);
 };
 
 /* the nest seen upside down in the flood water: drawn again from below the surface, at half size */
@@ -1931,8 +2068,8 @@ const unScreen = c => { // the linear light that the film curve turns into this 
   const f = y => { y = clamp(y, 0, .97); const a = 1 - .983729 * y, b = .0245786 - .432951 * y, k = -(.000090537 + .238081 * y); return (-b + Math.sqrt(b * b - 4 * a * k)) / (2 * a); };
   c.convertSRGBToLinear(); v1.set(min(c.r, .9), min(c.g, .9), min(c.b, .9)).applyMatrix3(outI); v1.set(f(v1.x), f(v1.y), f(v1.z)).applyMatrix3(inI).multiplyScalar(.6 / gl.toneMappingExposure / LIFT); c.setRGB(max(0, v1.x), max(0, v1.y), max(0, v1.z)); };
 // contrast, colour strength, tint of the shadows, tint of the highlights, dark corners
-const LOOK = { day: [1.05, 1.06, [.96, .98, 1.05], [1.03, 1.01, .96], .22], dusk: [1.08, 1.08, [.93, .93, 1.1], [1.06, 1, .92], .3], rain: [1.05, .84, [.92, 1, 1.09], [.97, 1, 1.03], .32], snow: [1.06, .84, [.9, .98, 1.13], [.98, 1, 1.04], .26], lizard: [1.1, 1.05, [1, .96, .95], [1.06, 1.01, .9], .26], slug: [1.05, .98, [.94, 1.02, .98], [1.01, 1.03, .95], .28], nest: [1.06, 1.03, [.97, .97, 1.04], [1.04, 1, .95], .36], wet: [1.06, .95, [.92, .99, 1.09], [1.02, 1.01, .97], .36] };
-const lookOf = top => LOOK[!top ? ch === FLOOD || ch === WINTER ? 'wet' : 'nest' : ch === FLOOD ? 'rain' : ch === WINTER ? 'snow' : ch === LIZARD ? 'lizard' : ch === SLUG ? 'slug' : ch === 5 || ch === 7 ? 'dusk' : 'day'];
+const LOOK = { day: [1.05, 1.06, [.96, .98, 1.05], [1.03, 1.01, .96], .22], dusk: [1.08, 1.08, [.93, .93, 1.1], [1.06, 1, .92], .3], rain: [1.05, .84, [.92, 1, 1.09], [.97, 1, 1.03], .32], snow: [1.06, .84, [.9, .98, 1.13], [.98, 1, 1.04], .26], night: [1.04, .92, [.92, .97, 1.12], [.98, 1, 1.05], .32], lizard: [1.1, 1.05, [1, .96, .95], [1.06, 1.01, .9], .26], slug: [1.05, .98, [.94, 1.02, .98], [1.01, 1.03, .95], .28], nest: [1.06, 1.03, [.97, .97, 1.04], [1.04, 1, .95], .36], wet: [1.06, .95, [.92, .99, 1.09], [1.02, 1.01, .97], .36] };
+const lookOf = top => LOOK[!top ? ch === FLOOD || ch === WINTER ? 'wet' : 'nest' : palNow.n > .6 ? 'night' : now.u > .38 && now.u < .92 ? 'dusk' : film.on ? film.i === 3 ? 'snow' : 'day' : ch === FLOOD ? 'rain' : ch === WINTER ? 'snow' : ch === LIZARD ? 'lizard' : ch === SLUG ? 'slug' : ch === 7 ? 'dusk' : 'day'];
 const quad = (frag, uniforms) => { const m = new T.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'varying vec2 u;\n' + frag }), s = new T.Scene(), o = new T.Mesh(new T.PlaneGeometry(2, 2), m); o.frustumCulled = false; s.add(o); return { s, u: uniforms }; };
 const flatCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1), U = v => ({ value: v }), bufS = new T.Vector2(), vpNow = new T.Matrix4(), vpWas = new T.Matrix4(), camWas = V(0, -999, 0); let buf = null;
 const passA = quad(`uniform sampler2D tD;uniform mat4 iP,P4;uniform vec2 px;uniform vec3 su;uniform float ao,asp;
@@ -1984,20 +2121,46 @@ const showRate = on => { rateOn = on; rateN = rateT = 0; $('nrate').textContent 
 const countRate = raw => { if (raw > .5) { rateN = rateT = 0; return; } rateN++; rateT += raw; if (rateT >= .5) { $('nrate').textContent = Math.round(rateN / rateT); rateN = rateT = 0; } };   // a long gap means the tab was hidden
 showRate(rateOn);
 
+/* ---------- getting ready ---------- */
+// What a colony war and the later chapters need is made and sent to the graphics card a little after every frame, so nothing has to stop for it.
+// Yielding true means: enough for this frame.
+const readying = (function* () {
+  yield* hissing;
+  while (war.on || !lay()) yield war.on;
+  for (const h of war.hv) if (!h.seat) { yard(h); h.seat.visible = h.on; yield true; }
+  while (!load.warm || load.left.length || load.busy || load.built < load.shaders) yield true;
+  const seen = new Set(), pics = new Set(), all = [], look = o => { if (o.material && !Array.isArray(o.material)) all.push(o); }; nest3.traverse(look); top3.traverse(look);
+  for (const k in tex) if (tex[k] && tex[k].isTexture) pics.add(tex[k]); for (const p of pics) { gl.initTexture(p); yield true; }
+  for (const o of all) { // the real shaders, one by one
+    const k = o.material.uuid + !!o.isInstancedMesh + !!o.instanceColor; if (seen.has(k)) continue; seen.add(k); const was = scene.children, to = gl.getRenderTarget();
+    try { scene.children = [...was.filter(c => c.isLight), { traverse: f => f(o), traverseVisible: () => { } }]; gl.setRenderTarget(gfx && buf ? buf.s : null); gl.compile(scene, cam); } finally { scene.children = was; gl.setRenderTarget(to); } yield true;
+  }
+  const rt = new T.WebGLRenderTarget(1, 1), s = new T.Scene(), c = new T.OrthographicCamera(-900, 900, 900, -900, -900, 900), plain = {}; // the shapes: drawn once where nobody sees it
+  for (const g of all) {
+    if (!g.isMesh) continue; const kind = g.isInstancedMesh ? g.instanceColor ? 2 : 1 : 0; s.overrideMaterial = plain[kind] || (plain[kind] = new T.MeshBasicMaterial());
+    const v = g.visible, a = gl.shadowMap.autoUpdate, to = gl.getRenderTarget(); g.visible = true; s.children = [g]; gl.shadowMap.autoUpdate = false;
+    try { gl.setRenderTarget(rt); gl.render(s, c); } finally { g.visible = v; gl.shadowMap.autoUpdate = a; gl.setRenderTarget(to); } yield;
+  }
+  s.children = []; for (const k in plain) plain[k].dispose(); rt.dispose();
+})();
+let busyT = true;
+const getReady = () => { if (!busyT) return; const t = performance.now(); try { for (;;) { const s = readying.next(); if (s.done) { busyT = false; load.set = true; } if (s.done || s.value || performance.now() - t > 2.5) return; } } catch (e) { busyT = false; console.warn('Could not get everything ready ahead', e); } };
+
 /* ---------- start ---------- */
 let frozen = false, hideMe = false, shadows = true, last = 0, slow = 0, frames = 0;
 const loop = n => {
   requestAnimationFrame(loop); const raw = (n - last) / 1000; last = n; const dt = clamp(raw, .001, .05); if (rateOn) countRate(raw);
   if (raw < .5 && ++frames > 60) { slow = lerp(slow, raw, .03); if (slow > .034 && gfx && gfxAuto) setGfx(gfx - 1); else if (slow > .034 && ratio > .75) { ratio = max(.75, ratio * .8); resize(); slow = 0; frames = 0; } } // keep it smooth on slower machines
-  padPoll(dt); if (!war.on) { warInvite(); if (!frozen) tick(dt); } else if (!frozen) for (let left = min(raw, .4); left > .001; left -= .05) tick(min(left, .05)); draw(dt); // a war has to keep up with real time, whatever the frame rate
+  padPoll(dt); if (!war.on) { warInvite(); if (!frozen) tick(dt); } else if (!frozen) for (let left = min(raw, .4); left > .001; left -= .05) tick(min(left, .05)); draw(dt); getReady(); // a war has to keep up with real time, whatever the frame rate
 };
 const start = (n, s) => {
   sound(); $('title').hidden = true; $('hud').hidden = false; mode = 'play'; resize(); mode = 'title';
   if (hum) hum.g.gain.value = .05;
   if (!s) { s = { food: 16, pop: 24, eggs: 6, brood: 7, births: 0, stats: { eggs: 0, fed: 0, soil: 0, food: 0, met: 0, far: 0, lost: 0 } }; routes.length = pellets.length = 0; }
-  food = s.food; pop = s.pop; stats = { ...s.stats }; eggs = s.eggs ?? eggs; brood = s.brood ?? brood; births = s.births || 0; const e3 = stats.e3, f3 = stats.f3;
+  food = +s.food || 0; pop = +s.pop || 24; stats = { eggs: 0, fed: 0, soil: 0, food: 0, met: 0, far: 0, lost: 0, ...s.stats }; eggs = s.eggs ?? eggs; brood = s.brood ?? brood; births = s.births || 0; const e3 = stats.e3, f3 = stats.f3;
   workers.length = min(workers.length, max(24, pop)); while (workers.length < min(46, pop)) addWorker();
-  if (n === 0) P.tint.copy(COL.pale); begin(n);
+  kitFrom(s.ch == null ? null : s); if (n === 0) P.tint.copy(COL.pale); begin(n);
+  if (s.ch === n && (s.prog || n === FREE)) { const q = s.run; if (q && q.t >= 0 && q.low >= 0) Object.assign(run, { t: +q.t, hurt: q.hurt | 0, low: min(100, +q.low), lost: q.lost | 0, whole: q.whole === true, hard: clamp(q.hard | 0, 0, 2) }); else run.whole = false; }
   if (n === FREE) prog = min(pop, CH[FREE].need);
   else if (s.prog && n !== 0 && n !== 7) { // pick the stage up where it was left
     prog = min(s.prog, CH[n].need - .1); if (n !== 5) prog = floor(prog); if (n === 1) { stats.e3 = e3 || 0; stats.f3 = f3 || 0; }
@@ -2008,7 +2171,7 @@ const start = (n, s) => {
 
 };
 const quit = () => {
-  autosave(); if (war.on) warExit(); mode = 'title'; ch = prog = 0; $('wrap').hidden = true; $('hud').hidden = true; $('title').hidden = false; if (locked()) document.exitPointerLock();
+  autosave(); if (war.on) warExit(); past = false; mode = 'title'; ch = prog = 0; $('wrap').hidden = true; $('hud').hidden = true; $('title').hidden = false; if (locked()) document.exitPointerLock();
   keys.clear(); stick.x = stick.y = 0; laid = []; alates.length = 0; spider.on = false; lz.on = false; lz.off = null; sl.on = false; sl.goo = 0; hurt = 0; toastT = 0; if (hum) hum.g.gain.value = 0;
   teleport('top', 3.4, 6.2, 1.15); P.carry = null; P.kx = P.kz = 0; P.amp = 0; P.tint.copy(COL.dark); resize(); offer(); ($('cont').hidden ? $('go') : $('cont')).focus({ preventScroll: true });
 };
@@ -2047,7 +2210,7 @@ const warmUp = async () => {
     for (const end = performance.now() + 15000; performance.now() < end && !made.every(p => g.getProgramParameter(p, ext.COMPLETION_STATUS_KHR));) await rest(30);
     return () => made.forEach(p => g.deleteProgram(p));
   };
-  const clear = await build(found.slice(0, soon)); setTimeout(clear, 4000); load.built = soon;
+  const clear = await build(found.slice(0, soon)); setTimeout(clear, 4000); load.built = soon; load.shaders = found.length;
   return async () => { for (let i = soon; i < found.length; i += 4) { await rest(120); (await build(found.slice(i, i + 4)))(); load.built = min(i + 4, found.length); } };
 };
 P.h = 1.15; setGfx(gfx); warmUp().catch(e => console.warn('Shaders were not built ahead', e)).then(later => { requestAnimationFrame(loop); requestAnimationFrame(() => setTimeout(() => { load.warm = true; load.ready(); if (later) later(); }, 0)); });

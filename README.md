@@ -44,6 +44,10 @@ The **FPS** counter sits at the top right during play, updated twice a second. A
 - **Soft shadows:** sharp where things touch and blurrier further from whatever casts them. This replaces part of three.js's `shadowmap_pars_fragment` shader. The shadow map moves in whole texels to reduce shimmer.
 - **Volumetric light:** sun shafts above ground are made in `passA`. The beam below the nest entrance (`ray`) has drifting noise and dust motes.
 
+### Day and night
+
+`DAY` in `game.js` holds the sky, sun and light colours for each hour, and `hour()` picks the hour. Forager starts at dawn, Defender runs from dusk into moonlight, and the final colony chapter goes through a full day every 9 minutes (`YEARLONG`, in seconds). A colony war follows its own clock, so all players see the same hour. Stars and the moon are drawn in the sky shader.
+
 ### Water
 
 - **Planar reflection:** `reflect()` draws the nest again from below the flood water at half resolution, only while the water is there. The `flood3` shader mixes it in with ripples.
@@ -71,6 +75,7 @@ With the system's "reduce motion" setting on, wind, motion blur, footstep dust, 
 - **First room first:** Hatch is ready once the sky, nest walls, ants and brood have arrived (`ANT_FIRST` in `textures.js`, about 600 KB). The rest (about 4 MB) follows in the background, with a progress bar along the top.
 - **Order:** the garden comes next. A chapter moves the pictures it needs to the front (`NEEDS` in `game.js`). Until a picture arrives, its surface has a flat average colour.
 - **Shaders:** `warmUp()` builds them side by side. three.js r128 would build them one by one and freeze the page. The title and nest come before Hatch; every other creature, weather effect and the colony war follow in the background, so a chapter does not stutter when it starts.
+- **Colony war:** `getReady()` builds the wide garden and sends pictures, shaders and shapes to the graphics card in small pieces after each frame, starting on the title screen. The garden comes out the same on every machine, however far this got.
 - **Caching:** each picture's file name carries a hash of its contents, so `vercel.json` lets browsers keep it for a year.
 - The game needs a web server: it no longer runs from `index.html` opened straight from disk.
 
@@ -90,6 +95,20 @@ The Settings screen is on the title and in both pause menus: game volume, music 
 ## Field journal
 
 Open it from the title, the pause menus or with **J**. Each stage of life has a page, and `FINDS` in `game.js` holds the discoveries: stage, what earns it, title and fact. `DEED` links an action's label to a discovery, so keep the two in step when renaming an action. **Show every page** opens everything, for use in class. The facts have not been checked by an expert.
+
+Each discovery has a picture (`tex/j-*.webp`, about 840 KB in all, loaded only when its page opens), listed in `ANT_PICS` in `textures.js`. `ALT` holds the descriptions for screen readers. To replace one, put `j-NAME.png` in a folder and run `python tools/pack-journal.py FOLDER`. The pictures are computer-made illustrations, not scientific drawings.
+
+**Quiz** opens in the journal after three discoveries and asks up to five questions about what the player has found. Questions are in `QUIZ`; when a fact in `FINDS` changes, check its question too.
+
+## Stars, difficulty and improvements
+
+- **Stars:** each of the 12 chapters has three goals: finish in time (`PAR`), stay unhurt or keep energy up (`SAFE`, `REST`), and make every discovery. The **Chapters** screen shows them and starts any chapter. Stars are saved in the browser as `ant-stars`.
+- **Difficulty:** Easy, Normal or Hard, on the Chapters and Settings screens and the card that opens a chapter. `TUNE` sets enemy strength and time limits.
+- **Improvements:** the first time a chapter is finished, the player picks one of three (`UPS`, two levels each). They are saved with the colony and count in a colony war, where each player's improvements are sent to the others.
+
+## Ending
+
+When the colony reaches 60 ants, `seasons()` shows it through spring, summer, autumn, winter and spring again, followed by a summary of what the player did. It can be skipped, and watched again from the Chapters screen. With "reduce motion" on, the camera stays still.
 
 ## Tuning
 
@@ -123,4 +142,4 @@ To replace a picture, put `name_c` and `name_n` in a folder and run `python tool
 
 ## Testing
 
-On the development PC, all 13 chapters loaded without shader or script errors. High ran at about 60 fps, with 51 measured in the lizard chapter just after loading. The graphics update has not been tested in a colony war, on a phone, or in a full playthrough.
+On the development PC, a script played all 12 chapters to the end on Easy, Normal and Hard without errors, and a colony war was started on Low, Medium and High. Not tested: a real phone, a gamepad with the newer screens, or a colony war between real players.
