@@ -142,6 +142,7 @@ Each surface has up to three entries:
 
 - `name_c`: the colour picture. It must tile without seams.
 - `name_n`: the normal map, in OpenGL format. For the replaced textures it is calculated from the colour picture.
+- `wing_c` is a mask, not a colour picture: black is outside the wing, dark grey is the clear skin and white is a vein. It is worked out from a Nano Banana 3 picture of an ant wing, and `wingMat` in `game.js` colours it.
 - `name_mean`: the average colour in linear RGB, used to tint the surface correctly.
 
 To replace a picture, put `name_c` and `name_n` in a folder and run `python tools/pack-textures.py FOLDER`. It writes the WebP files and updates `textures.js`, including the average colour.

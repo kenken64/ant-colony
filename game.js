@@ -99,7 +99,7 @@ const pump = () => { // the first room on its own, then the rest, a few at a tim
   }
 };
 // the garden seen from the title comes next; a chapter moves what it needs to the front
-const NEEDS = { 1: ['cookie'], 4: ['water', 'fur'], 5: ['fur'], 8: ['water', 'wet', 'splash'], 9: ['scales', 'tongue', 'eye'], 10: ['slug', 'slime', 'wet'], 11: ['snow', 'frost', 'flakes'], 13: ['steel', 'fang', 'locust', 'lwing'] };
+const NEEDS = { 1: ['cookie'], 4: ['water', 'fur'], 5: ['fur'], 6: ['wing'], 8: ['water', 'wet', 'splash'], 9: ['scales', 'tongue', 'eye'], 10: ['slug', 'slime', 'wet'], 11: ['snow', 'frost', 'flakes'], 13: ['steel', 'fang', 'locust', 'lwing'] };
 const hurry = names => { const w = k => load.first.has(k) ? 0 : names.includes(k.slice(0, -2)) ? 1 : 2; load.left.push(...load.lost.splice(0)); load.left.sort((a, b) => w(a) - w(b)); };
 hurry(['cookie', 'dust', 'grass', 'mud', 'leaf', 'rock', 'dead', 'berry']);
 const patch = (m, key, uni, vert, head, colour, norm, vhead = '', rough = '') => {
@@ -376,11 +376,24 @@ const bodyGeo = (dark, gx, gz) => {
     ...limb([[.16, .62, 1.02], [.2, .58, 1.24], [.04, .56, 1.38]], [.07, .055, .015], '#b07040'), ...limb([[-.16, .62, 1.02], [-.2, .58, 1.24], [-.04, .56, 1.38]], [.07, .055, .015], '#b07040')]);
 };
 const skin = skinOf(std({ roughness: .3, side: T.DoubleSide }), 'chitin', [.9, .9, .9], .55, { mix: .8 });
+// the wings of a flying ant: clear skin you can see through, brown veins, and a faint rainbow at a slant. In wing_c black is outside, dark grey is skin and white is vein
+const wingGeo = () => { // the right pair, pointing back: a front wing and a smaller one behind it
+  const P = [], N = [], U = [], K = [], I = [];
+  for (const [len, wide, x0, y0, z0, turn] of [[3, 1, 0, 0, 0, 0], [2, .72, -.12, -.03, -.12, .2]]) {
+    const o = P.length / 3, s = sin(turn), c = cos(turn);
+    for (let i = 0; i <= 10; i++) for (let j = 0; j <= 4; j++) { const u = i / 10, v = j / 4, x = (v - .83) * wide, z = -u * len; P.push(x0 + x * c + z * s, y0 + .1 * sin(u * PI) * wide + .05 * sin(v * PI * 2) * u, z0 + z * c - x * s); N.push(0, 1, 0); U.push(u, v); K.push(1, 1, 1); if (i < 10 && j < 4) { const k = o + i * 5 + j; I.push(k, k + 1, k + 5, k + 1, k + 6, k + 5); } }
+  }
+  const g = new T.BufferGeometry(); for (const [n, a, k] of [['position', P, 3], ['normal', N, 3], ['uv', U, 2], ['color', K, 3]]) g.setAttribute(n, new T.Float32BufferAttribute(a, k)); g.setIndex(I); g.computeVertexNormals(); return g;
+};
+const wingMat = patch(std({ transparent: true, depthWrite: false, side: T.DoubleSide, roughness: .3, envMapIntensity: .45 }), 'antwing', { tW: { value: tex.wing_c } }, 'vP=position;vNo=normalize(normalMatrix*mat3(instanceMatrix)*objectNormal);vW=uv;', 'varying vec2 vW;uniform sampler2D tW;',
+  `float wg=texture2D(tW,vW).r,vein=smoothstep(.36,.62,wg),slant=1.-abs(dot(normalize(vNo),normalize(vViewPosition)));
+  vec3 bow=.5+.5*cos(6.283*(slant*1.6+vW.x*.9+vW.y*.6+vec3(0.,.33,.67)));
+  diffuseColor.rgb=mix(mix(vec3(.75,.72,.62),bow,.15+.3*slant),vec3(.14,.06,.022),min(1.,vein*1.6));diffuseColor.a=smoothstep(.08,.24,wg)*mix(.12+.2*slant*slant,.82,vein);if(diffuseColor.a<.01)discard;`, '', 'varying vec2 vW;\n', 'roughnessFactor=mix(roughnessFactor,1.,vein);');
 const IM = {
   worker: instanced(bodyGeo('#ffffff', 1, 1), skin, 225, scene), queen: instanced(bodyGeo('#7a3a1c', 1.25, 1.9), skin, 8, scene), alate: instanced(bodyGeo('#5a2c18', 1.05, 1.35), skin, 8, scene),
   leg: instanced(merge(limb([[0, 0, 0], [.5, .4, 0], [1.02, -.32, 0], [1.3, -.56, 0]], [.075, .06, .035, .018], '#e8e0d8')), skin, 1330, scene),
   ant: instanced(merge(limb([[0, 0, 0], [.04, .24, .36], [0, .04, .92]], [.035, .03, .036], '#e8e0d8')), skin, 450, scene),
-  wing: instanced(merge([[ball(10, 6), '#fff4d8', M4(0, 0, -1.25, .42, .012, 1.35)]]), std({ transparent: true, opacity: .5, roughness: .2 }), 32, scene, false),
+  wing: instanced(wingGeo(), wingMat, 32, scene, false),
   blob: instanced(merge([[ball(28, 18), '#ffffff']]), glow(skinOf(std({ roughness: .32 }), 'brood', [.4, .4, .4], .5, { mix: .7 }), .35, [1.1, .72, .5]), 260, scene),
   chunk: instanced(merge([[new T.IcosahedronGeometry(1, 2).applyMatrix4(M4(0, 0, 0, 1, .9, 1)), v => new T.Color().setScalar(.7 + .5 * noise(v.x * 4 + 9, v.y * 4 + v.z * 3 + 9))]]), skinOf(std({ roughness: .92 }), 'cookie', [.42, .42, .42], 1.6), 1300, scene),
   jaw: instanced(merge(limb([[0, 0, 0], [.16, .02, .34], [.02, 0, .66]], [.11, .09, .02], '#c98a52')), skin, 340, scene),
@@ -423,7 +436,7 @@ const drawAnt = (a, t) => {
     add(IM.leg, j ? -.15 : .15, .55, [.3, .06, -.16][i], j ? PI - sw : sw, up - curl * (1.05 + .12 * i) + twitch, 0, lc, (i === 2 ? 1.12 : 1) * long);
   }
   for (let j = 0; j < 2; j++) add(IM.ant, j ? -.13 : .13, .82, .98, (j ? -1 : 1) * (.5 + sin(t * 5 + a.id + j * 2) * .16), 0, sin(t * 7 + a.id * 2 + j) * .14, lc);
-  if (a.kind === 'alate') for (let j = 0; j < 2; j++) { const f = a.fly != null; add(IM.wing, j ? -.12 : .12, .9, .2, (j ? 1 : -1) * (f ? 1.15 : .14), f ? (j ? 1 : -1) * sin(t * 60) * .6 * (j ? 1 : 1) : 0, .06, COL.white, 1.15); }
+  if (a.kind === 'alate') for (let j = 0; j < 2; j++) { const k = j ? -1 : 1, f = a.fly == null ? 0 : smooth(-.7, .1, a.fly), beat = a.fly > 0 ? sin(t * 60 + a.id) * .55 : 0; put(IM.wing, m1.compose(v1.set(k * .13, .9 + j * .03, .24), q1.setFromEuler(e1.set(lerp(.03, .16, f) + beat, k * lerp(.1, -1.3, f), 0)), vS.set(k, 1, 1)).premultiply(base), COL.white); } // folded flat over the back; they open, then beat
   if (a.carry) {
     v1.set(0, .66, 1.6).applyMatrix4(base); const c = a.ccol || COL[a.carry];
     if (a.carry === 'water') thing(IM.bead, v1.x, v1.y, v1.z, .5 * s, .46 * s, .5 * s, 0, COL.water); else if (a.carry === 'grub') thing(IM.larva, v1.x, v1.y - .3, v1.z, .95, .95, .95, a.h + PI / 2, COL.larva); else if (a.carry === 'soil' && (ch === FLOOD || ch === SLUG || ch === WINTER)) thing(IM.mud, v1.x, v1.y, v1.z, .5 * s, .44 * s, .5 * s, a.h, COL.wet); else if (a.carry === 'sister') thing(IM.numb, v1.x + cos(a.h) * .4, v1.y - .45, v1.z - sin(a.h) * .4, .8, .8, .8, a.h + PI / 2, COL.white);

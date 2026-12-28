@@ -12,7 +12,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT, LIST = os.path.join(ROOT, 'tex'), os.path.join(ROOT, 'textures.js')
-NO_MEAN = ('sky', 'dust', 'splash', 'flakes')  # not laid over a tinted surface
+NO_MEAN = ('sky', 'dust', 'splash', 'flakes', 'wing')  # not laid over a tinted surface
 
 def pack(path):
     key = os.path.splitext(os.path.basename(path))[0]

@@ -50,6 +50,7 @@ window.ANT_TEX = {
   frost_c: ['tex/frost_c.2b86544a.webp', 154],
   frost_n: ['tex/frost_n.2e188114.webp', 193],
   frost_mean: [0.2783, 0.2719, 0.2941],
+  wing_c: ['tex/wing_c.36a24f08.webp', 7],
   flakes_c: ['tex/flakes_c.0fbde007.webp', 62],
   scales_c: ['tex/scales_c.caf0f7e5.webp', 78],
   scales_n: ['tex/scales_n.47024ad2.webp', 145],
